@@ -19,10 +19,10 @@ diferentes, para um **Crossplane Project** (`crossplane-project.yaml`).
 
 ## Requisitos
 
+- Linux ou macOS (amd64/arm64)
 - `crossplane` CLI v2.5.x no PATH
 - Go (para compilar as functions embutidas)
-- Docker (para as functions de dependência e, na primeira execução, para
-  extrair o engine do Crossplane da imagem oficial)
+- Docker (engine e functions rodam em containers por padrão)
 
 ## Instalação
 
@@ -106,12 +106,13 @@ functionNames: {}   # override do nome da functionRef por diretório (raramente 
 ## Como funciona
 
 ```
-crossplane-project.yaml ─► functions/<fn> (Go) ─► go build + processo local --insecure
+                         rede Docker xptrace-<sessão>
+crossplane-project.yaml ─► functions/<fn> (Go) ─► go build (linux, estático) + container --insecure
                        └─► dependencies (xpkg Function) ─► container Docker reaproveitado
                                    │
                    functions.yaml efêmero (Development runtime p/ as embutidas)
                                    │
- para cada cenário:  XR + patch ─► crossplane composition render --crossplane-binary <engine local>
+ para cada cenário:  XR + patch ─► crossplane composition render --crossplane-docker-network <rede>
                         ▲                       │
                         └── observed = desejado do passo anterior + status mockado
                      até o ponto fixo (entradas do próximo render iguais às do último)
@@ -121,12 +122,32 @@ crossplane-project.yaml ─► functions/<fn> (Go) ─► go build + processo lo
 
 - **Sem `project build` a cada render.** O render em modo project builda as
   imagens das functions a cada chamada (~1 min). O xptrace compila cada function
-  Go uma vez, roda como processo local e aponta o render para ela via runtime
-  `Development`. Cada reconcile simulado custa ~90 ms.
-- **Engine local.** Na primeira vez, o binário `crossplane` da versão pedida é
-  extraído da imagem `xpkg.crossplane.io/crossplane/crossplane:<versão>` para
-  `~/.cache/xptrace/bin`. Isso também evita o problema de rede do engine em Docker
-  não alcançar functions no localhost.
+  Go uma vez, deixa rodando e aponta o render para ela via runtime
+  `Development`.
+- **Engine em Docker (padrão).** O render do CLI 2.5 delega a pipeline ao
+  binário do Crossplane (`crossplane internal render`), o mesmo código do
+  controller, e por padrão o roda num container da imagem
+  `xpkg.crossplane.io/crossplane/crossplane:<versão>`. Como esse engine só
+  alcança o que estiver na mesma rede Docker, cada sessão do xptrace cria uma
+  rede `xptrace-<sessão>` e coloca nela:
+  - as functions embutidas, compiladas como binário Linux estático para o
+    daemon Docker (no macOS, a VM) e rodando num container que usa a própria
+    imagem do engine como base, sem imagem extra;
+  - as functions de dependência;
+  - o engine de cada render (`--crossplane-docker-network`).
+
+  No fim (inclusive no Ctrl+C do `serve`), tudo o que estiver ligado à rede é
+  removido, junto com a rede. Se o xptrace morrer no meio, a próxima execução
+  limpa as sobras. Cada render custa ~0,65 s.
+- **Engine local (opcional, ~7x mais rápido).** Com `engine.source: release`, o
+  binário nativo da versão pedida é baixado de
+  `releases.crossplane.io/stable/<versão>/bin/<os>_<arch>/crossplane`, com o
+  `.sha256` conferido. Com `engine.source: image`, ele é extraído da imagem
+  (só Linux: a imagem não tem binário para macOS). Com `--crossplane-binary`,
+  vale um binário que você já tenha. Nesses modos, engine e functions rodam
+  como processos locais em `127.0.0.1` e cada render custa ~90 ms. O binário
+  fica no cache do usuário (`~/.cache/xptrace` no Linux,
+  `~/Library/Caches/xptrace` no macOS).
 - **Nome das functions.** Segue a mesma regra do CLI:
   `ToDNSLabel(<repository sem registry>_<diretório>)`, por exemplo
   `my-org-demo-platformcompose-appstack`. As versões das dependências vêm do
@@ -156,6 +177,51 @@ crossplane-project.yaml ─► functions/<fn> (Go) ─► go build + processo lo
 - **Held (segurado).** Na timeline, um recurso aparece como segurado quando a
   function emite um result que começa com `"<recurso> waiting …"`. Sem esse
   result o recurso simplesmente não aparece até ser criado.
+
+## Redes corporativas
+
+Mirrors, proxy e CA ficam num arquivo do **usuário**, não do projeto, porque são
+da máquina ou da organização: `--config`, `$XPTRACE_CONFIG` ou
+`<diretório de config do usuário>/xptrace/config.yaml` (`~/.config/xptrace/` no
+Linux, `~/Library/Application Support/xptrace/` no macOS).
+
+```yaml
+# Troca de prefixo em todo endereço externo que o xptrace usa; vale a primeira
+# regra que casar.
+rewrites:
+  - from: https://releases.crossplane.io/            # download do engine
+    to: https://artifactory.corp/crossplane-releases/
+  - from: xpkg.crossplane.io/                        # imagens: engine e functions de dependência
+    to: artifactory.corp/xpkg-remote/
+
+proxy:                       # exportado como HTTP(S)_PROXY/NO_PROXY (também p/ go build, crossplane, docker CLI)
+  https: http://proxy.corp:3128
+  noProxy: localhost,127.0.0.1,.corp
+
+caFile: corp-ca.pem          # CAs extras (PEM) nas conexões do próprio xptrace; relativo a este arquivo
+
+env:                         # exportadas para o xptrace e os processos filhos
+  GOPROXY: https://artifactory.corp/go-remote
+  GONOSUMDB: corp.example/*
+
+engine:
+  source: docker             # docker (padrão) | release | image
+```
+
+O que cada coisa cobre:
+
+| Acesso externo | Quem faz | Configuração |
+|---|---|---|
+| Imagem do engine, que também é a base dos containers das functions embutidas (modo `docker`) | **daemon Docker** | `rewrites` define *de onde*; proxy, CA e credenciais são do daemon |
+| Download do engine (`releases.crossplane.io`, modo `release`) | xptrace | `rewrites`, `proxy`, `caFile` |
+| Listagem de tags das dependências (sem `.lock.json`) | xptrace | `rewrites`, `proxy`, `caFile`; credenciais do `docker login` |
+| Pull das imagens de functions de dependência e do engine (modo `image`) | **daemon Docker** | `rewrites` define *de onde*; proxy, CA e credenciais são do daemon (Docker Desktop → Settings → Proxies, ou `daemon.json`) e do `docker login` |
+| Módulos Go das functions embutidas | `go build` | `env` (`GOPROXY`, `GONOSUMDB`, `GOFLAGS`…) e `proxy` |
+| CA corporativa para os processos filhos | `go`, `crossplane` | Linux: `env: {SSL_CERT_FILE: …}`. macOS: instale a CA no Keychain (o Go usa o do sistema). |
+
+Valores do arquivo têm prioridade sobre o ambiente. Sem arquivo, valem as
+variáveis padrão (`HTTPS_PROXY` etc.). Quem já tem o engine pode apontar direto:
+`--crossplane-binary` ou `$XPTRACE_CROSSPLANE_BINARY`.
 
 ## Limitações do MVP
 

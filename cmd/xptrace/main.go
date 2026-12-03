@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	goruntime "runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -28,6 +29,7 @@ import (
 	"github.com/DanielTezolin/xptrace/internal/config"
 	"github.com/DanielTezolin/xptrace/internal/golden"
 	"github.com/DanielTezolin/xptrace/internal/model"
+	"github.com/DanielTezolin/xptrace/internal/netcfg"
 	"github.com/DanielTezolin/xptrace/internal/project"
 	"github.com/DanielTezolin/xptrace/internal/render"
 	"github.com/DanielTezolin/xptrace/internal/report"
@@ -43,7 +45,8 @@ type common struct {
 	Scenario          []string `short:"n" help:"Only run these scenarios (repeatable)."`
 	CrossplaneCLI     string   `help:"crossplane CLI used to render." default:"crossplane" env:"XPTRACE_CROSSPLANE_CLI"`
 	CrossplaneVersion string   `help:"Crossplane engine version (overrides the simulation file)."`
-	CrossplaneBinary  string   `help:"Local Crossplane engine binary (skips extracting it from the image)." type:"path" env:"XPTRACE_CROSSPLANE_BINARY"`
+	CrossplaneBinary  string   `help:"Local Crossplane engine binary: run engine and functions as local processes instead of Docker (faster)." type:"path" env:"XPTRACE_CROSSPLANE_BINARY"`
+	Config            string   `help:"xptrace config file: rewrites, proxy, CA, env (default: <user config dir>/xptrace/config.yaml)." type:"path" env:"XPTRACE_CONFIG"`
 	CacheDir          string   `help:"Cache for engine binaries and builds." env:"XPTRACE_CACHE_DIR"`
 	KeepContainers    bool     `help:"Leave dependency function containers running."`
 	Verbose           bool     `short:"v" help:"Print progress."`
@@ -105,9 +108,30 @@ func (c common) logger() func(string, ...any) {
 	}
 }
 
+// openFile abre um arquivo no programa padrão do sistema.
+func openFile(path string) {
+	cmd := "xdg-open"
+	if goruntime.GOOS == "darwin" {
+		cmd = "open"
+	}
+	_ = exec.Command(cmd, path).Start()
+}
+
 func info(format string, args ...any) { fmt.Fprintf(os.Stderr, format+"\n", args...) }
 
 func start(ctx context.Context, c common) (*session, error) {
+	// Antes de qualquer conexão ou processo filho: o net/http lê o proxy do
+	// ambiente uma única vez e os filhos herdam o ambiente.
+	nc, err := netcfg.Load(c.Config)
+	if err != nil {
+		return nil, err
+	}
+	if err := nc.Apply(); err != nil {
+		return nil, err
+	}
+	if nc.Path != "" {
+		info("config %s", nc.Path)
+	}
 	if _, err := exec.LookPath(c.CrossplaneCLI); err != nil {
 		return nil, fmt.Errorf("crossplane CLI %q not found in PATH", c.CrossplaneCLI)
 	}
@@ -140,6 +164,7 @@ func start(ctx context.Context, c common) (*session, error) {
 		LogDir:            filepath.Join(cacheDir, "logs", proj.Metadata.Name),
 		KeepContainers:    c.KeepContainers,
 		NameOverrides:     s.FunctionNames,
+		Net:               nc,
 		Log:               func(f string, a ...any) { info("· "+f, a...) },
 	})
 	if err != nil {
@@ -157,7 +182,7 @@ func start(ctx context.Context, c common) (*session, error) {
 	}
 	ss.simulator = &sim.Simulator{
 		Sim:           s,
-		Renderer:      &render.Renderer{CLI: c.CrossplaneCLI, Engine: rt.Engine, WorkDir: workDir},
+		Renderer:      &render.Renderer{CLI: c.CrossplaneCLI, Engine: rt.Engine, Image: rt.EngineImage(), Network: rt.Network(), WorkDir: workDir},
 		FunctionsFile: rt.FunctionsFile,
 		Log:           logf,
 	}
@@ -256,7 +281,12 @@ func (ss *session) openSchemas(rep *model.Report) error {
 	}
 	ss.simulator.Schemas = idx
 	if provs := ss.proj.DependencyProviders(); idx == nil && len(provs) > 0 {
-		rep.Warnings = append(rep.Warnings, fmt.Sprintf("the project declares %d provider(s) but %s has no schemas: run `crossplane dependency update-cache`", len(provs), filepath.Join(ss.proj.SchemasPath(), "json")))
+		dir := filepath.Join(ss.proj.SchemasPath(), "json")
+		rep.Warnings = append(rep.Warnings, model.Warning{
+			Code:    model.WarnNoSchemasDir,
+			Detail:  dir,
+			Message: fmt.Sprintf("the project declares %d provider(s) but %s has no schemas: run `crossplane dependency update-cache`", len(provs), dir),
+		})
 	}
 	return nil
 }
@@ -291,14 +321,14 @@ func printSummary(rep *model.Report) {
 	info("(%d ms)", rep.DurationMs)
 	seen := map[string]bool{}
 	for _, wn := range rep.Warnings {
-		seen[wn] = true
-		info("warning: %s", wn)
+		seen[wn.Message] = true
+		info("warning: %s", wn.Message)
 	}
 	for _, s := range rep.Scenarios {
 		for _, wn := range s.Warnings {
-			if !seen[wn] {
-				seen[wn] = true
-				info("warning: %s", wn)
+			if !seen[wn.Message] {
+				seen[wn.Message] = true
+				info("warning: %s", wn.Message)
 			}
 		}
 	}
@@ -346,7 +376,7 @@ func (c *simulateCmd) Run(ctx context.Context) error {
 	printSummary(rep)
 	info("\nreport: %s", page)
 	if c.Open {
-		_ = exec.Command("xdg-open", page).Start()
+		openFile(page)
 	}
 	if hasErrors(rep) {
 		return errors.New("some scenarios failed")

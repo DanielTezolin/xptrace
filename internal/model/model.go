@@ -13,7 +13,7 @@ type Report struct {
 	Functions         []Function     `json:"functions"`
 	Pipeline          []PipelineStep `json:"pipeline"`
 	Scenarios         []Scenario     `json:"scenarios"`
-	Warnings          []string       `json:"warnings,omitempty"`
+	Warnings          []Warning      `json:"warnings,omitempty"`
 	DurationMs        int64          `json:"durationMs"`
 }
 
@@ -39,10 +39,10 @@ type Scenario struct {
 	Context     map[string]any `json:"context,omitempty"`
 	XRSpec      map[string]any `json:"xrSpec,omitempty"`
 
-	Converged bool     `json:"converged"`
-	Ready     bool     `json:"ready"`
-	Error     string   `json:"error,omitempty"`
-	Warnings  []string `json:"warnings,omitempty"`
+	Converged bool      `json:"converged"`
+	Ready     bool      `json:"ready"`
+	Error     string    `json:"error,omitempty"`
+	Warnings  []Warning `json:"warnings,omitempty"`
 
 	Steps     []Step     `json:"steps"`
 	Resources []Resource `json:"resources"`
@@ -103,6 +103,22 @@ type Edge struct {
 	ToPath    string `json:"toPath"`
 	FirstStep int    `json:"firstStep"`
 }
+
+// Warning é um aviso sobre a simulação. Code e Detail deixam o viewer escrever o
+// texto no idioma dele; Message é o texto em inglês do CLI.
+type Warning struct {
+	Code    string `json:"code"`
+	Detail  string `json:"detail,omitempty"`
+	Message string `json:"message"`
+}
+
+// Códigos de Warning.
+const (
+	// WarnNoSchema: um kind composto não tem schema; Detail = "apiVersion kind".
+	WarnNoSchema = "no-schema"
+	// WarnNoSchemasDir: providers declarados sem schemas/json; Detail = caminho.
+	WarnNoSchemasDir = "no-schemas-dir"
+)
 
 // Result é um evento emitido pela pipeline.
 type Result struct {

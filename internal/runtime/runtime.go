@@ -1,5 +1,5 @@
 // Package runtime prepara tudo o que o crossplane composition render precisa
-// para rodar rápido em loop: um binário local do engine do Crossplane, as
+// para rodar rápido em loop: um binário nativo do engine do Crossplane, as
 // functions Go do projeto como processos locais de longa duração, as functions
 // de dependência em containers Docker reaproveitados e um functions.yaml gerado
 // que amarra tudo.
@@ -26,6 +26,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"sigs.k8s.io/yaml"
 
+	"github.com/DanielTezolin/xptrace/internal/netcfg"
 	"github.com/DanielTezolin/xptrace/internal/project"
 )
 
@@ -53,7 +54,9 @@ type Options struct {
 	KeepContainers bool
 	// NameOverrides mapeia o nome do diretório de uma function para o nome da functionRef.
 	NameOverrides map[string]string
-	Log           Logger
+	// Net reescreve endereços externos e define proxy/CA. Pode ser nil.
+	Net *netcfg.Config
+	Log Logger
 }
 
 // Runtime é dono dos processos e containers usados durante o render.
@@ -69,14 +72,20 @@ type Runtime struct {
 	mu         sync.Mutex
 	procs      map[string]*goFunction
 	containers []string
+	// os/arch do daemon Docker, para compilar as functions no modo docker.
+	goos, goarch string
 }
 
+// goFunction é uma function embutida em execução: processo local (modos de
+// binário) ou container na rede da sessão (modo docker).
 type goFunction struct {
-	fn   project.EmbeddedFunction
-	addr string
-	cmd  *exec.Cmd
-	log  *os.File
-	done chan struct{}
+	fn        project.EmbeddedFunction
+	addr      string // alvo gRPC que vai no functions.yaml
+	cmd       *exec.Cmd
+	container string
+	logCmd    *exec.Cmd
+	log       *os.File
+	done      chan struct{}
 }
 
 // DefaultCacheDir é onde o xptrace guarda binários do engine e builds.
@@ -108,44 +117,20 @@ func Start(ctx context.Context, proj *project.Project, opts Options) (*Runtime, 
 		return nil, err
 	}
 	r.Engine = engine
+	if r.Network() != "" {
+		if r.goos, r.goarch, err = dockerPlatform(ctx); err != nil {
+			return nil, err
+		}
+		if err := r.setupNetwork(ctx); err != nil {
+			return nil, err
+		}
+	}
 
 	if err := r.startFunctions(ctx); err != nil {
 		r.Stop()
 		return nil, err
 	}
 	return r, nil
-}
-
-// ensureEngine retorna um binário local do Crossplane na versão pedida,
-// extraindo-o da imagem oficial na primeira vez.
-func (r *Runtime) ensureEngine(ctx context.Context) (string, error) {
-	if r.opts.EngineBinary != "" {
-		return r.opts.EngineBinary, nil
-	}
-	v := r.opts.CrossplaneVersion
-	bin := filepath.Join(r.opts.CacheDir, "bin", "crossplane-"+v)
-	if _, err := os.Stat(bin); err == nil {
-		return bin, nil
-	}
-	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
-		return "", err
-	}
-	image := "xpkg.crossplane.io/crossplane/crossplane:" + v
-	r.opts.Log("extracting Crossplane %s engine from %s (first run only)", v, image)
-	out, err := exec.CommandContext(ctx, "docker", "create", image).CombinedOutput()
-	if err != nil {
-		return "", fmt.Errorf("cannot create container from %s: %w: %s", image, err, out)
-	}
-	cid := strings.TrimSpace(lastLine(string(out)))
-	defer exec.Command("docker", "rm", "-f", cid).Run() //nolint:errcheck // best effort cleanup
-	tmp := bin + ".tmp"
-	if out, err := exec.CommandContext(ctx, "docker", "cp", "-L", cid+":/bin/crossplane", tmp).CombinedOutput(); err != nil {
-		return "", fmt.Errorf("cannot copy crossplane binary out of %s: %w: %s", image, err, out)
-	}
-	if err := os.Chmod(tmp, 0o755); err != nil {
-		return "", err
-	}
-	return bin, os.Rename(tmp, bin)
 }
 
 func (r *Runtime) startFunctions(ctx context.Context) error {
@@ -211,26 +196,33 @@ func functionDoc(name, pkg string, annotations map[string]string) []byte {
 }
 
 // resolve transforma a constraint de versão de uma dependência numa referência
-// concreta: primeiro o lock file do CLI, depois uma tag exata, depois as tags do registry.
+// concreta: primeiro o lock file do CLI, depois uma tag exata, depois as tags do
+// registry. O lock usa o nome original do pacote; a referência retornada (e a
+// listagem de tags) já passam pelos rewrites.
 func (r *Runtime) resolve(ctx context.Context, dep project.DependencyFunction) (string, error) {
+	pkg := r.opts.Net.Rewrite(dep.Package)
 	if v := r.proj.LockedVersion(dep.Package); v != "" {
-		return dep.Package + ":" + v, nil
+		return pkg + ":" + v, nil
 	}
 	if _, err := semver.StrictNewVersion(strings.TrimPrefix(dep.Constraint, "v")); err == nil {
-		return dep.Package + ":" + dep.Constraint, nil
+		return pkg + ":" + dep.Constraint, nil
 	}
 	c, err := semver.NewConstraint(dep.Constraint)
 	if err != nil {
 		return "", fmt.Errorf("dependency %s: invalid version %q: %w", dep.Package, dep.Constraint, err)
 	}
-	repo, err := name.NewRepository(dep.Package)
+	repo, err := name.NewRepository(pkg)
 	if err != nil {
 		return "", err
 	}
-	r.opts.Log("resolving %s %s in the registry", dep.Package, dep.Constraint)
-	tags, err := remote.List(repo, remote.WithContext(ctx), remote.WithAuthFromKeychain(authn.DefaultKeychain))
+	rt, err := r.opts.Net.Transport()
 	if err != nil {
-		return "", fmt.Errorf("cannot list tags of %s: %w", dep.Package, err)
+		return "", err
+	}
+	r.opts.Log("resolving %s %s in the registry", pkg, dep.Constraint)
+	tags, err := remote.List(repo, remote.WithContext(ctx), remote.WithAuthFromKeychain(authn.DefaultKeychain), remote.WithTransport(rt))
+	if err != nil {
+		return "", fmt.Errorf("cannot list tags of %s: %w", pkg, err)
 	}
 	var best *semver.Version
 	bestTag := ""
@@ -244,20 +236,28 @@ func (r *Runtime) resolve(ctx context.Context, dep project.DependencyFunction) (
 		}
 	}
 	if best == nil {
-		return "", fmt.Errorf("no tag of %s satisfies %s", dep.Package, dep.Constraint)
+		return "", fmt.Errorf("no tag of %s satisfies %s", pkg, dep.Constraint)
 	}
-	return dep.Package + ":" + bestTag, nil
+	return pkg + ":" + bestTag, nil
 }
 
-// startGo compila uma function Go e a roda como servidor gRPC local inseguro.
-// Com addr vazio, escolhe uma porta local livre.
+// startGo compila uma function Go e a roda como servidor gRPC inseguro: em
+// container na rede da sessão (modo docker) ou como processo local. Com addr
+// vazio, o processo local escolhe uma porta livre.
 func (r *Runtime) startGo(ctx context.Context, fn project.EmbeddedFunction, addr string) (*goFunction, error) {
 	bin := filepath.Join(r.opts.CacheDir, "sessions", r.session, "fn-"+fn.Dir)
 	r.opts.Log("building function %s", fn.Dir)
 	build := exec.CommandContext(ctx, "go", "build", "-o", bin, ".")
 	build.Dir = fn.Path
+	if r.Network() != "" {
+		// Binário estático para o Linux do daemon Docker (no macOS, a VM).
+		build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS="+r.goos, "GOARCH="+r.goarch)
+	}
 	if out, err := build.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("cannot build function %s: %w\n%s", fn.Dir, err, out)
+	}
+	if r.Network() != "" {
+		return r.runGoContainer(ctx, fn, bin)
 	}
 
 	if addr == "" {
@@ -268,13 +268,9 @@ func (r *Runtime) startGo(ctx context.Context, fn project.EmbeddedFunction, addr
 		addr = a
 	}
 	var logw io.Writer = io.Discard
-	var logf *os.File
-	if r.opts.LogDir != "" {
-		if err := os.MkdirAll(r.opts.LogDir, 0o755); err == nil {
-			if f, err := os.Create(filepath.Join(r.opts.LogDir, fn.Dir+".log")); err == nil {
-				logf, logw = f, f
-			}
-		}
+	logf := r.logFile(fn)
+	if logf != nil {
+		logw = logf
 	}
 	cmd := exec.Command(bin, "--insecure", "--debug", "--address="+addr) //nolint:gosec // our own build
 	cmd.Dir = fn.Path
@@ -334,7 +330,14 @@ func (r *Runtime) EmbeddedDirs() map[string]string {
 }
 
 func (g *goFunction) stop() {
-	if g.cmd.Process != nil {
+	if g.container != "" {
+		_ = exec.Command("docker", "rm", "-f", g.container).Run()
+	}
+	if g.logCmd != nil && g.logCmd.Process != nil {
+		_ = g.logCmd.Process.Kill()
+		_ = g.logCmd.Wait()
+	}
+	if g.cmd != nil && g.cmd.Process != nil {
 		_ = g.cmd.Process.Signal(os.Interrupt)
 		select {
 		case <-g.done:
@@ -355,10 +358,14 @@ func (r *Runtime) Stop() {
 	for _, p := range r.procs {
 		p.stop()
 	}
-	if !r.opts.KeepContainers {
-		for _, c := range r.containers {
-			_ = exec.Command("docker", "rm", "-f", c).Run()
-		}
+	if r.opts.KeepContainers {
+		return
+	}
+	for _, c := range r.containers {
+		_ = exec.Command("docker", "rm", "-f", c).Run()
+	}
+	if r.Network() != "" {
+		r.removeNetwork()
 	}
 }
 

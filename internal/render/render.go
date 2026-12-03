@@ -48,10 +48,14 @@ type Result struct {
 	Step     string
 }
 
-// Renderer executa renders com um crossplane CLI e um binário de engine.
+// Renderer executa renders com um crossplane CLI. O engine roda a partir de um
+// binário local (Engine) ou, se Engine for "", em Docker (Image, na rede
+// Network).
 type Renderer struct {
-	CLI    string // crossplane CLI (v2.5.x), padrão "crossplane"
-	Engine string // binário local do engine do Crossplane
+	CLI     string // crossplane CLI (v2.5.x), padrão "crossplane"
+	Engine  string // binário local do engine do Crossplane
+	Image   string // imagem do engine quando roda em Docker
+	Network string // rede Docker onde o engine alcança as functions
 	// WorkDir guarda os arquivos temporários de cada chamada.
 	WorkDir string
 }
@@ -77,7 +81,16 @@ func (r *Renderer) Render(ctx context.Context, in Input) (*Output, error) {
 	}
 	args := []string{"composition", "render", xrPath, in.Composition, in.FunctionsFile,
 		"--include-function-results",
-		"--crossplane-binary", r.Engine,
+	}
+	if r.Engine != "" {
+		args = append(args, "--crossplane-binary", r.Engine)
+	} else {
+		if r.Image != "" {
+			args = append(args, "--crossplane-image", r.Image)
+		}
+		if r.Network != "" {
+			args = append(args, "--crossplane-docker-network", r.Network)
+		}
 	}
 	if in.Timeout != "" {
 		args = append(args, "--timeout", in.Timeout)

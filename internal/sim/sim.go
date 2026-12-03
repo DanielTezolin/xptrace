@@ -209,7 +209,11 @@ func (s *Simulator) Run(ctx context.Context, sc config.Scenario) model.Scenario 
 		res.Resources = append(res.Resources, *summary[n])
 	}
 	for _, k := range sortedKeys(noSchema) {
-		res.Warnings = append(res.Warnings, "no schema for "+k+": only status.atProvider.id is faked (add a mock or `crossplane dependency add` its provider)")
+		res.Warnings = append(res.Warnings, model.Warning{
+			Code:    model.WarnNoSchema,
+			Detail:  k,
+			Message: "no schema for " + k + ": only status.atProvider.id is faked (add a mock or `crossplane dependency add` its provider)",
+		})
 	}
 	sort.SliceStable(res.Resources, func(a, b int) bool { return res.Resources[a].FirstStep < res.Resources[b].FirstStep })
 	for _, e := range edges {

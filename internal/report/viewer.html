@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="pt-BR">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>xptrace — composition simulation</title>
+<title>xptrace — simulação de composition</title>
 <style>
 :root{
   --bg:#0d1117;--panel:#141a22;--panel2:#1a222d;--line:#263241;--line2:#33414f;
@@ -128,22 +128,22 @@ pre.yaml .key{color:#8fb8ff}
 <body>
 <div class="app">
   <header>
-    <div class="brand">xptrace <span>/ composition simulator</span></div>
+    <div class="brand">xptrace <span>/ simulador de composition</span></div>
     <div class="meta" id="meta"></div>
-    <div class="live" id="live" hidden><i></i><span>live</span></div>
+    <div class="live" id="live" hidden><i></i><span>ao vivo</span></div>
   </header>
   <aside>
-    <h3>Scenarios</h3>
+    <h3>Cenários</h3>
     <div id="scenarios"></div>
     <h3>Pipeline</h3>
     <div class="pipeline" id="pipeline"></div>
   </aside>
   <main>
     <nav class="tabs" id="tabs">
-      <button class="tab" data-v="timeline">Timeline</button>
-      <button class="tab" data-v="graph">Graph</button>
-      <button class="tab" data-v="matrix">Scenario matrix</button>
-      <button class="tab" data-v="events">Events</button>
+      <button class="tab" data-v="timeline">Linha do tempo</button>
+      <button class="tab" data-v="graph">Grafo</button>
+      <button class="tab" data-v="matrix">Matriz de cenários</button>
+      <button class="tab" data-v="events">Eventos</button>
     </nav>
     <div class="content">
       <section class="view" id="view"></section>
@@ -157,6 +157,12 @@ const LIVE = __XPTRACE_LIVE__;
 let R = null;
 const S = {scenario: null, view: "timeline", step: null, res: null};
 const $ = s => document.querySelector(s);
+const CHANGE = {added: "criado", changed: "alterado", unchanged: "sem mudança", removed: "removido"};
+const WARNINGS = {
+  "no-schema": d => `sem schema para ${d}: só status.atProvider.id é simulado (adicione um mock ou rode \`crossplane dependency add\` do provider)`,
+  "no-schemas-dir": d => `o projeto declara providers, mas ${d} não tem schemas: rode \`crossplane dependency update-cache\``,
+};
+const warningText = w => (WARNINGS[w.code] ? WARNINGS[w.code](w.detail) : w.message);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 // Estado na URL: #view=graph&scenario=prod&res=vpc&step=2
@@ -184,8 +190,8 @@ const cur = () => R.scenarios.find(s => s.name === S.scenario);
 
 function render(){
   $("#meta").innerHTML = [
-    ["project", R.project], ["composition", R.composition], ["XR", R.compositeKind],
-    ["crossplane", R.crossplaneVersion], ["generated", new Date(R.generatedAt).toLocaleString()],
+    ["projeto", R.project], ["composition", R.composition], ["XR", R.compositeKind],
+    ["crossplane", R.crossplaneVersion], ["gerado em", new Date(R.generatedAt).toLocaleString("pt-BR")],
   ].map(([k,v]) => `<span>${k} <b>${esc(v)}</b></span>`).join("");
   $("#scenarios").innerHTML = R.scenarios.map(s => `
     <button class="sc ${s.name===S.scenario?"active":""}" data-s="${esc(s.name)}">
@@ -195,7 +201,7 @@ function render(){
     </button>`).join("");
   document.querySelectorAll(".sc").forEach(b => b.onclick = () => { S.scenario = b.dataset.s; S.step = cur().steps.length || null; S.res = null; render(); });
   const fn = Object.fromEntries(R.functions.map(f => [f.name, f]));
-  $("#pipeline").innerHTML = R.pipeline.map((p,i) => `<div><span class="o">${i+1}.</span><span>${esc(p.step)}<br><span class="o">${fn[p.function]?.origin==="embedded"?"embedded · "+esc(fn[p.function].source):esc(fn[p.function]?.package||p.function)}</span></span></div>`).join("");
+  $("#pipeline").innerHTML = R.pipeline.map((p,i) => `<div><span class="o">${i+1}.</span><span>${esc(p.step)}<br><span class="o">${fn[p.function]?.origin==="embedded"?"embutida · "+esc(fn[p.function].source):esc(fn[p.function]?.package||p.function)}</span></span></div>`).join("");
   document.querySelectorAll(".tab").forEach(t => { t.classList.toggle("active", t.dataset.v === S.view); t.onclick = () => { S.view = t.dataset.v; render(); }; });
   const v = $("#view");
   v.innerHTML = ({timeline, graph, matrix, events})[S.view]();
@@ -208,18 +214,18 @@ function render(){
 function statusChips(s){
   const n = s.resources.filter(r => !r.removedStep).length;
   return [
-    s.error ? `<span class="chip bad">error</span>` : s.converged ? `<span class="chip ok">converged</span>` : `<span class="chip warn">did not converge</span>`,
-    `<span class="chip">${s.steps.length} step${s.steps.length===1?"":"s"}</span>`,
+    s.error ? `<span class="chip bad">erro</span>` : s.converged ? `<span class="chip ok">convergiu</span>` : `<span class="chip warn">não convergiu</span>`,
+    `<span class="chip">${s.steps.length} passo${s.steps.length===1?"":"s"}</span>`,
     `<span class="chip">${n} MR${n===1?"":"s"}</span>`,
-    s.ready ? `<span class="chip ok">XR ready</span>` : `<span class="chip">XR not ready</span>`,
+    s.ready ? `<span class="chip ok">XR Ready</span>` : `<span class="chip">XR não fica Ready</span>`,
   ].join("");
 }
 
 function header(sc){
   return `<div class="summary"><span class="title">${esc(sc.name)}</span>${statusChips(sc)}</div>
   ${sc.error ? `<div class="err">${esc(sc.error)}</div>` : ""}
-  ${[...(R.warnings||[]), ...(sc.warnings||[])].map(w => `<div class="warnbox">⚠ ${esc(w)}</div>`).join("")}
-  ${sc.patch ? `<div class="patch"><span style="color:var(--faint)"># patch over the base XR</span>\n${esc(yamlText(sc.patch))}</div>` : ""}`;
+  ${[...(R.warnings||[]), ...(sc.warnings||[])].map(w => `<div class="warnbox">⚠ ${esc(warningText(w))}</div>`).join("")}
+  ${sc.patch ? `<div class="patch"><span style="color:var(--faint)"># patch sobre o XR base</span>\n${esc(yamlText(sc.patch))}</div>` : ""}`;
 }
 
 /* ---------- linha do tempo ---------- */
@@ -228,29 +234,29 @@ function heldMsg(sc, step, name){
   return (sc.steps[step-1]?.results || []).find(r => r.message.startsWith(name+" ") || r.message.includes(`"${name}"`) && /wait|pending/i.test(r.message));
 }
 function timeline(){
-  const sc = cur(); if (!sc) return `<div class="empty">No scenarios.</div>`;
+  const sc = cur(); if (!sc) return `<div class="empty">Nenhum cenário.</div>`;
   const steps = sc.steps;
   let h = header(sc) + `<div class="legend">
-    <span><i class="sw" style="background:#3fb9502b;border:1px solid #3fb95088"></i>added</span>
-    <span><i class="sw" style="background:#e3b3412b;border:1px solid #e3b34188"></i>changed</span>
-    <span><i class="sw" style="background:#2a3644"></i>unchanged</span>
-    <span><i class="sw" style="border:1px dashed #f85149"></i>removed</span>
-    <span><i class="sw" style="background:repeating-linear-gradient(45deg,#a371f744 0 3px,transparent 3px 6px);border:1px dashed #a371f7"></i>held (waiting for a dependency)</span>
-    <span><i class="dot"></i>pipeline saw it Ready</span></div>`;
+    <span><i class="sw" style="background:#3fb9502b;border:1px solid #3fb95088"></i>criado</span>
+    <span><i class="sw" style="background:#e3b3412b;border:1px solid #e3b34188"></i>alterado</span>
+    <span><i class="sw" style="background:#2a3644"></i>sem mudança</span>
+    <span><i class="sw" style="border:1px dashed #f85149"></i>removido</span>
+    <span><i class="sw" style="background:repeating-linear-gradient(45deg,#a371f744 0 3px,transparent 3px 6px);border:1px dashed #a371f7"></i>segurado (aguardando dependência)</span>
+    <span><i class="dot"></i>pipeline viu Ready</span></div>`;
   const names = sc.resources.map(r => r.name);
   const held = heldNames(sc);
   const allNames = [...names, ...held.filter(n => !names.includes(n))];
-  h += `<table class="tl"><thead><tr><th style="text-align:left;cursor:default">resource</th>${steps.map(st =>
-    `<th data-step="${st.index}" class="${st.index===S.step?"sel":""}">step ${st.index}<small>${st.results.length} event${st.results.length===1?"":"s"}</small></th>`).join("")}</tr></thead><tbody>`;
+  h += `<table class="tl"><thead><tr><th style="text-align:left;cursor:default">recurso</th>${steps.map(st =>
+    `<th data-step="${st.index}" class="${st.index===S.step?"sel":""}">passo ${st.index}<small>${st.results.length} evento${st.results.length===1?"":"s"}</small></th>`).join("")}</tr></thead><tbody>`;
   for (const n of allNames){
     const meta = sc.resources.find(r => r.name === n);
-    h += `<tr class="${n===S.res?"sel":""}"><td class="res" data-res="${esc(n)}"><div class="k">${esc(meta?meta.kind:"never composed")}</div><div class="nm">${esc(n)}</div></td>`;
+    h += `<tr class="${n===S.res?"sel":""}"><td class="res" data-res="${esc(n)}"><div class="k">${esc(meta?meta.kind:"nunca criado")}</div><div class="nm">${esc(n)}</div></td>`;
     for (const st of steps){
       const rs = stateAt(sc, st.index, n);
       const sel = n===S.res && st.index===S.step ? " sel" : "";
       if (rs){
         const sym = {added:"+",changed:"~",unchanged:"",removed:"×"}[rs.change];
-        h += `<td><div class="cell ${rs.change}${sel}" data-res="${esc(n)}" data-step="${st.index}" title="${rs.change}${rs.changedPaths?": "+esc(rs.changedPaths.join(", ")):""}">${sym}${rs.ready?'<i class="dot"></i>':""}</div></td>`;
+        h += `<td><div class="cell ${rs.change}${sel}" data-res="${esc(n)}" data-step="${st.index}" title="${CHANGE[rs.change]||rs.change}${rs.changedPaths?": "+esc(rs.changedPaths.join(", ")):""}">${sym}${rs.ready?'<i class="dot"></i>':""}</div></td>`;
       } else if (heldMsg(sc, st.index, n)){
         h += `<td><div class="cell held${sel}" data-res="${esc(n)}" data-step="${st.index}" title="${esc(heldMsg(sc, st.index, n).message)}">…</div></td>`;
       } else h += `<td></td>`;
@@ -258,7 +264,7 @@ function timeline(){
     h += `</tr>`;
   }
   h += `<tr class="xrrow"><td class="res"><div class="k">${esc(R.compositeKind)}</div><div class="nm">XR</div></td>${steps.map(st =>
-    `<td><div class="xrcell ${st.xrReady?"ok":""}">${st.error?"error":st.xrReady?"Ready":"—"}</div></td>`).join("")}</tr>`;
+    `<td><div class="xrcell ${st.xrReady?"ok":""}">${st.error?"erro":st.xrReady?"Ready":"—"}</div></td>`).join("")}</tr>`;
   return h + `</tbody></table>`;
 }
 function heldNames(sc){
@@ -273,15 +279,15 @@ function graph(){
   const cols = {};
   for (const r of sc.resources) (cols[r.firstStep] ??= []).push(r);
   const inbound = new Set(sc.edges.map(e => e.to));
-  let h = header(sc) + `<div class="legend"><span>columns = step at which the MR first appears · arrows = a status value of one MR used in another MR's spec (inferred)</span></div>`;
+  let h = header(sc) + `<div class="legend"><span>colunas = passo em que o MR aparece pela primeira vez · setas = valor de status de um MR usado no spec de outro (inferido)</span></div>`;
   h += `<div class="graph" id="graph"><svg id="edges"></svg><div class="gcols">`;
   h += `<div class="gcol"><h4>XR</h4><div class="node xr" data-node="__xr"><div class="k">${esc(R.compositeKind)}</div><div class="nm">${esc(sc.name)}</div></div></div>`;
   for (const k of Object.keys(cols).map(Number).sort((a,b)=>a-b)){
-    h += `<div class="gcol"><h4>step ${k}</h4>` + cols[k].map(r => `
+    h += `<div class="gcol"><h4>passo ${k}</h4>` + cols[k].map(r => `
       <div class="node ${r.name===S.res?"sel":""} ${r.removedStep?"removed":""}" data-node="${esc(r.name)}" data-res="${esc(r.name)}">
         <div class="k">${esc(r.kind)} · ${esc(r.apiVersion.split("/")[0].split(".")[0])}</div>
         <div class="nm">${esc(r.name)}</div>
-        <div class="chips">${r.readyStep?`<span class="chip ok">ready at ${r.readyStep}</span>`:`<span class="chip">not ready</span>`}${r.removedStep?`<span class="chip bad">removed at ${r.removedStep}</span>`:""}</div>
+        <div class="chips">${r.readyStep?`<span class="chip ok">Ready no passo ${r.readyStep}</span>`:`<span class="chip">não fica Ready</span>`}${r.removedStep?`<span class="chip bad">removido no passo ${r.removedStep}</span>`:""}</div>
       </div>`).join("") + `</div>`;
   }
   h += `</div></div>`;
@@ -302,7 +308,7 @@ function drawEdges(){
     const lbl = sc.edges.filter(x => x.from===e.from && x.to===e.to).map(x => `${x.from}.${x.fromPath} → ${x.to}.${x.toPath}`).join("\n");
     const hot = S.res && (e.from===S.res || e.to===S.res);
     line(e.from, e.to, hot ? "#5eead4" : "#58a6ffaa", false, lbl); }
-  for (const r of S._roots || []) line("__xr", r, "#5c6878", true, "composed by the XR");
+  for (const r of S._roots || []) line("__xr", r, "#5c6878", true, "composto pelo XR");
   svg.setAttribute("width", g.scrollWidth); svg.setAttribute("height", g.scrollHeight);
   svg.innerHTML = `<defs><marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#58a6ff"/></marker><marker id="arrd" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5c6878"/></marker></defs>` + p;
 }
@@ -312,7 +318,7 @@ function matrix(){
   const scs = R.scenarios;
   const names = [];
   for (const s of scs) for (const r of s.resources) if (!names.includes(r.name)) names.push(r.name);
-  let h = `<div class="summary"><span class="title">Scenario × MR matrix</span></div><div class="legend"><span>cell = step at which the MR appears · rows with a yellow border differ between scenarios · click to open</span></div>`;
+  let h = `<div class="summary"><span class="title">Matriz cenário × MR</span></div><div class="legend"><span>célula = passo em que o MR aparece · linhas com borda amarela diferem entre cenários · clique para abrir</span></div>`;
   h += `<table class="mx"><thead><tr><th style="text-align:left">MR</th>${scs.map(s => `<th class="${s.name===S.scenario?"cur":""}">${esc(s.name)}</th>`).join("")}</tr></thead><tbody>`;
   for (const n of names){
     const cells = scs.map(s => s.resources.find(r => r.name === n));
@@ -320,20 +326,20 @@ function matrix(){
     const sig = cells.map(c => c ? c.firstStep+"/"+(c.removedStep||0) : "-");
     const diff = new Set(sig).size > 1;
     h += `<tr class="${diff?"diff":""}"><td class="r"><span class="k">${esc(kind)}</span>${esc(n)}</td>${cells.map((c,i) => c
-      ? `<td><a class="p" style="cursor:pointer" data-goto="${esc(scs[i].name)}" data-res="${esc(n)}">step ${c.firstStep}${c.removedStep?` <span style="color:var(--removed)">✕${c.removedStep}</span>`:""}</a></td>`
+      ? `<td><a class="p" style="cursor:pointer" data-goto="${esc(scs[i].name)}" data-res="${esc(n)}">passo ${c.firstStep}${c.removedStep?` <span style="color:var(--removed)">✕${c.removedStep}</span>`:""}</a></td>`
       : `<td class="no">—</td>`).join("")}</tr>`;
   }
-  h += `<tr class="tot"><td class="r">total MRs</td>${scs.map(s => `<td>${s.resources.filter(r=>!r.removedStep).length}</td>`).join("")}</tr>`;
-  h += `<tr class="tot"><td class="r">steps</td>${scs.map(s => `<td>${s.steps.length}</td>`).join("")}</tr>`;
-  h += `<tr class="tot"><td class="r">result</td>${scs.map(s => `<td>${s.error?'<span style="color:var(--removed)">error</span>':s.converged?'<span style="color:var(--added)">converged</span>':"—"}${s.ready?" · ready":""}</td>`).join("")}</tr>`;
+  h += `<tr class="tot"><td class="r">total de MRs</td>${scs.map(s => `<td>${s.resources.filter(r=>!r.removedStep).length}</td>`).join("")}</tr>`;
+  h += `<tr class="tot"><td class="r">passos</td>${scs.map(s => `<td>${s.steps.length}</td>`).join("")}</tr>`;
+  h += `<tr class="tot"><td class="r">resultado</td>${scs.map(s => `<td>${s.error?'<span style="color:var(--removed)">erro</span>':s.converged?'<span style="color:var(--added)">convergiu</span>':"—"}${s.ready?" · ready":""}</td>`).join("")}</tr>`;
   return h + `</tbody></table>`;
 }
 
 /* ---------- eventos ---------- */
 function events(){
   const sc = cur(); if (!sc) return "";
-  return header(sc) + sc.steps.map(st => `<div class="ev-step"><h4>step ${st.index} · ${st.durationMs}ms${st.error?` · <span style="color:var(--removed)">${esc(st.error)}</span>`:""}</h4>
-    ${st.results.map(r => `<div class="ev"><span class="sev ${esc(r.severity)}">${esc(r.severity)}</span><span class="st" title="${esc(r.step||r.reason)}">${esc(r.step||r.reason)}</span><span>${esc(r.message)}</span></div>`).join("") || `<div class="empty" style="padding:4px 8px">no events</div>`}
+  return header(sc) + sc.steps.map(st => `<div class="ev-step"><h4>passo ${st.index} · ${st.durationMs}ms${st.error?` · <span style="color:var(--removed)">${esc(st.error)}</span>`:""}</h4>
+    ${st.results.map(r => `<div class="ev"><span class="sev ${esc(r.severity)}">${esc(r.severity)}</span><span class="st" title="${esc(r.step||r.reason)}">${esc(r.step||r.reason)}</span><span>${esc(r.message)}</span></div>`).join("") || `<div class="empty" style="padding:4px 8px">sem eventos</div>`}
   </div>`).join("");
 }
 
@@ -343,10 +349,10 @@ function detail(){
   if (!sc){ d.innerHTML = ""; return; }
   if (!S.res){
     const st = sc.steps[(S.step||1)-1];
-    d.innerHTML = `<h2>${esc(R.compositeKind)} · ${esc(sc.name)}</h2><div class="sub">effective XR spec in this scenario</div>
+    d.innerHTML = `<h2>${esc(R.compositeKind)} · ${esc(sc.name)}</h2><div class="sub">spec efetivo do XR neste cenário</div>
       <pre class="yaml">${hlYAML(toYAML({spec: sc.xrSpec}), [])}</pre>
-      ${st ? `<div class="section-title">XR status at step ${st.index}</div><pre class="yaml">${hlYAML(toYAML(st.xrStatus||{}), [])}</pre>` : ""}
-      <div class="empty">Click a resource or a cell to see its manifest at each step.</div>`;
+      ${st ? `<div class="section-title">status do XR no passo ${st.index}</div><pre class="yaml">${hlYAML(toYAML(st.xrStatus||{}), [])}</pre>` : ""}
+      <div class="empty">Clique num recurso ou numa célula para ver o manifesto em cada passo.</div>`;
     return;
   }
   const meta = sc.resources.find(r => r.name === S.res);
@@ -354,13 +360,13 @@ function detail(){
   let rs = stateAt(sc, step, S.res);
   const held = heldMsg(sc, step, S.res);
   const ins = sc.edges.filter(e => e.to === S.res), outs = sc.edges.filter(e => e.from === S.res);
-  let h = `<h2>${esc(S.res)}</h2><div class="sub">${esc(meta ? meta.apiVersion+" · "+meta.kind : "never composed")}</div>`;
-  if (meta) h += `<dl class="kv"><dt>appears</dt><dd>step ${meta.firstStep}</dd><dt>ready</dt><dd>${meta.readyStep?"seen Ready at step "+meta.readyStep:"never seen Ready"}</dd>${meta.removedStep?`<dt>removed</dt><dd>step ${meta.removedStep}</dd>`:""}<dt>at step ${step}</dt><dd>${rs?rs.change+(rs.ready?" · Ready":""):held?"held":"absent"}</dd></dl>`;
-  if (held) h += `<div class="section-title">why it does not exist yet</div><div class="dep">${esc(held.message)}</div>`;
-  if (ins.length) h += `<div class="section-title">depends on</div>` + ins.map(e => `<div class="dep"><a data-res="${esc(e.from)}">${esc(e.from)}</a> <span class="path">${esc(e.fromPath)} → ${esc(e.toPath)}</span></div>`).join("");
-  if (outs.length) h += `<div class="section-title">used by</div>` + outs.map(e => `<div class="dep"><a data-res="${esc(e.to)}">${esc(e.to)}</a> <span class="path">${esc(e.fromPath)} → ${esc(e.toPath)}</span></div>`).join("");
+  let h = `<h2>${esc(S.res)}</h2><div class="sub">${esc(meta ? meta.apiVersion+" · "+meta.kind : "nunca chegou a ser criado")}</div>`;
+  if (meta) h += `<dl class="kv"><dt>aparece</dt><dd>passo ${meta.firstStep}</dd><dt>ready</dt><dd>${meta.readyStep?"visto Ready no passo "+meta.readyStep:"nunca visto Ready"}</dd>${meta.removedStep?`<dt>removido</dt><dd>passo ${meta.removedStep}</dd>`:""}<dt>no passo ${step}</dt><dd>${rs?(CHANGE[rs.change]||rs.change)+(rs.ready?" · Ready":""):held?"segurado":"não existe"}</dd></dl>`;
+  if (held) h += `<div class="section-title">por que ainda não existe</div><div class="dep">${esc(held.message)}</div>`;
+  if (ins.length) h += `<div class="section-title">depende de</div>` + ins.map(e => `<div class="dep"><a data-res="${esc(e.from)}">${esc(e.from)}</a> <span class="path">${esc(e.fromPath)} → ${esc(e.toPath)}</span></div>`).join("");
+  if (outs.length) h += `<div class="section-title">usado por</div>` + outs.map(e => `<div class="dep"><a data-res="${esc(e.to)}">${esc(e.to)}</a> <span class="path">${esc(e.fromPath)} → ${esc(e.toPath)}</span></div>`).join("");
   if (rs){
-    h += `<div class="section-title">desired manifest · step ${step}${rs.changedPaths?.length?` · ${rs.changedPaths.length} changed field(s)`:""}</div>`;
+    h += `<div class="section-title">manifesto desejado · passo ${step}${rs.changedPaths?.length?` · ${rs.changedPaths.length} campo(s) alterado(s)`:""}</div>`;
     h += `<pre class="yaml">${hlYAML(toYAML(rs.manifest), rs.change==="changed"?rs.changedPaths||[]:[])}</pre>`;
   }
   d.innerHTML = h;
