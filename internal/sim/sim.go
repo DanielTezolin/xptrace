@@ -3,8 +3,10 @@
 // Cada passo renderiza o XR recebendo, como recursos observados, os recursos
 // compostos que os passos anteriores desejaram. Os providers são simulados por
 // mocks: depois que um recurso existe por ReadyAfter reconciles, ele ganha um
-// status (um status.atProvider.id gerado mais o que o mock definir) e a
-// condição Ready. O loop para num ponto fixo: quando o próximo render veria
+// status e a condição Ready. O status vem do schema do CRD (schemas/json do
+// projeto) quando existe: campos espelhados do spec recebem o valor do spec e
+// saídas computadas (arn, endpoint…) recebem valores falsos únicos. Sem schema,
+// só status.atProvider.id. O que o mock definir é mesclado por cima. O loop para num ponto fixo: quando o próximo render veria
 // exatamente as mesmas entradas do último.
 package sim
 
@@ -25,6 +27,7 @@ import (
 	"github.com/DanielTezolin/xptrace/internal/config"
 	"github.com/DanielTezolin/xptrace/internal/model"
 	"github.com/DanielTezolin/xptrace/internal/render"
+	"github.com/DanielTezolin/xptrace/internal/schema"
 )
 
 // Simulator roda os cenários de um arquivo de simulação.
@@ -32,7 +35,9 @@ type Simulator struct {
 	Sim           *config.Simulation
 	Renderer      *render.Renderer
 	FunctionsFile string
-	Log           func(format string, args ...any)
+	// Schemas dá o status que cada provider escreveria. Pode ser nil.
+	Schemas *schema.Index
+	Log     func(format string, args ...any)
 }
 
 type tracked struct {
@@ -91,9 +96,10 @@ func (s *Simulator) Run(ctx context.Context, sc config.Scenario) model.Scenario 
 	summary := map[string]*model.Resource{}
 	var order []string
 	prevInputs := ""
+	noSchema := map[string]bool{}
 
 	for i := 1; i <= s.Sim.MaxSteps; i++ {
-		observed, ready := s.observe(state, mocks, i, values)
+		observed, ready := s.observe(state, mocks, i, values, noSchema)
 		inputs := hashOf(xr, observed)
 		if inputs == prevInputs {
 			res.Converged = true
@@ -202,6 +208,9 @@ func (s *Simulator) Run(ctx context.Context, sc config.Scenario) model.Scenario 
 	for _, n := range order {
 		res.Resources = append(res.Resources, *summary[n])
 	}
+	for _, k := range sortedKeys(noSchema) {
+		res.Warnings = append(res.Warnings, "no schema for "+k+": only status.atProvider.id is faked (add a mock or `crossplane dependency add` its provider)")
+	}
 	sort.SliceStable(res.Resources, func(a, b int) bool { return res.Resources[a].FirstStep < res.Resources[b].FirstStep })
 	for _, e := range edges {
 		res.Edges = append(res.Edges, e)
@@ -216,7 +225,7 @@ func (s *Simulator) Run(ctx context.Context, sc config.Scenario) model.Scenario 
 }
 
 // observe monta os recursos compostos observados que a pipeline vê no passo i.
-func (s *Simulator) observe(state map[string]*tracked, mocks []config.Mock, i int, values map[string]valueRef) ([]map[string]any, map[string]bool) {
+func (s *Simulator) observe(state map[string]*tracked, mocks []config.Mock, i int, values map[string]valueRef, noSchema map[string]bool) ([]map[string]any, map[string]bool) {
 	var out []map[string]any
 	ready := map[string]bool{}
 	for _, n := range sortedKeys(state) {
@@ -249,8 +258,10 @@ func (s *Simulator) observe(state map[string]*tracked, mocks []config.Mock, i in
 		status := map[string]any{}
 		if !m.NeverReady && age >= m.ReadyAfter {
 			id := FakeID(kind, n)
-			status = mergeMaps(map[string]any{"atProvider": map[string]any{"id": id}}, substitute(m.Status, n, kind, id).(map[string]any))
-			for p, v := range stringLeaves("", status) {
+			status = s.providerStatus(av, kind, n, id, obj, values, noSchema)
+			mock, _ := substitute(m.Status, n, kind, id).(map[string]any)
+			status = mergeMaps(status, mock)
+			for p, v := range stringLeaves("", mock) {
 				if len(v) >= 4 {
 					values[v] = valueRef{resource: n, path: "status" + p}
 				}
@@ -270,6 +281,30 @@ func (s *Simulator) observe(state map[string]*tracked, mocks []config.Mock, i in
 		out = append(out, obj)
 	}
 	return out, ready
+}
+
+// providerStatus é o status que o provider escreveria num MR pronto, antes dos
+// mocks. Registra em values os valores falsos gerados, para inferir arestas.
+func (s *Simulator) providerStatus(apiVersion, kind, name, id string, obj map[string]any, values map[string]valueRef, noSchema map[string]bool) map[string]any {
+	values[id] = valueRef{resource: name, path: "status.atProvider.id"}
+	spec, _ := obj["spec"].(map[string]any)
+	at, gen := s.Schemas.AtProvider(apiVersion, kind, spec, func(path string) string {
+		if path == "id" {
+			return id
+		}
+		return id + "-" + strings.ToLower(strings.ReplaceAll(path, ".", "-"))
+	})
+	if at == nil {
+		if s.Schemas != nil {
+			noSchema[apiVersion+" "+kind] = true
+		}
+		return map[string]any{"atProvider": map[string]any{"id": id}}
+	}
+	at["id"] = id
+	for _, g := range gen {
+		values[g.Value] = valueRef{resource: name, path: "status." + g.Path}
+	}
+	return map[string]any{"atProvider": at}
 }
 
 func (s *Simulator) loadXR(sc config.Scenario) (map[string]any, error) {

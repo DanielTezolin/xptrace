@@ -41,6 +41,9 @@
               "availabilityZone": "us-east-1a",
               "cidrBlock": "10.0.1.0/24",
               "region": "us-east-1",
+              "tags": {
+                "platform.example.org/vpc-arn": "vpc-f8128fa1-arn"
+              },
               "vpcId": "vpc-f8128fa1"
             }
           }
@@ -128,6 +131,9 @@
               "availabilityZone": "us-east-1a",
               "cidrBlock": "10.0.1.0/24",
               "region": "us-east-1",
+              "tags": {
+                "platform.example.org/vpc-arn": "vpc-f8128fa1-arn"
+              },
               "vpcId": "vpc-f8128fa1"
             }
           }
@@ -202,6 +208,9 @@
               "availabilityZone": "us-east-1a",
               "cidrBlock": "10.0.1.0/24",
               "region": "us-east-1",
+              "tags": {
+                "platform.example.org/vpc-arn": "vpc-f8128fa1-arn"
+              },
               "vpcId": "vpc-f8128fa1"
             }
           }
@@ -215,6 +224,9 @@
               "availabilityZone": "us-east-1b",
               "cidrBlock": "10.0.2.0/24",
               "region": "us-east-1",
+              "tags": {
+                "platform.example.org/vpc-arn": "vpc-f8128fa1-arn"
+              },
               "vpcId": "vpc-f8128fa1"
             }
           }
@@ -352,6 +364,9 @@
               "availabilityZone": "us-east-1a",
               "cidrBlock": "10.100.1.0/24",
               "region": "us-east-1",
+              "tags": {
+                "platform.example.org/vpc-arn": "vpc-f8128fa1-arn"
+              },
               "vpcId": "vpc-f8128fa1"
             }
           }
@@ -365,6 +380,9 @@
               "availabilityZone": "us-east-1b",
               "cidrBlock": "10.100.2.0/24",
               "region": "us-east-1",
+              "tags": {
+                "platform.example.org/vpc-arn": "vpc-f8128fa1-arn"
+              },
               "vpcId": "vpc-f8128fa1"
             }
           }
@@ -454,6 +472,9 @@
               "availabilityZone": "us-east-1a",
               "cidrBlock": "10.100.1.0/24",
               "region": "us-east-1",
+              "tags": {
+                "platform.example.org/vpc-arn": "vpc-f8128fa1-arn"
+              },
               "vpcId": "vpc-f8128fa1"
             }
           }

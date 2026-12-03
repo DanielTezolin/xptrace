@@ -13,6 +13,7 @@ type Report struct {
 	Functions         []Function     `json:"functions"`
 	Pipeline          []PipelineStep `json:"pipeline"`
 	Scenarios         []Scenario     `json:"scenarios"`
+	Warnings          []string       `json:"warnings,omitempty"`
 	DurationMs        int64          `json:"durationMs"`
 }
 
@@ -38,9 +39,10 @@ type Scenario struct {
 	Context     map[string]any `json:"context,omitempty"`
 	XRSpec      map[string]any `json:"xrSpec,omitempty"`
 
-	Converged bool   `json:"converged"`
-	Ready     bool   `json:"ready"`
-	Error     string `json:"error,omitempty"`
+	Converged bool     `json:"converged"`
+	Ready     bool     `json:"ready"`
+	Error     string   `json:"error,omitempty"`
+	Warnings  []string `json:"warnings,omitempty"`
 
 	Steps     []Step     `json:"steps"`
 	Resources []Resource `json:"resources"`

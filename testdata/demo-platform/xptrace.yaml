@@ -7,14 +7,12 @@ xrd: apis/appstacks/definition.yaml
 crossplaneVersion: v2.4.0
 maxSteps: 10
 
-# Status falso que os "providers" escrevem. Todo recurso ganha
-# status.atProvider.id automaticamente; aqui só o que for além disso.
+# O status dos MRs vem dos schemas dos providers (schemas/json, gerados pelo
+# `crossplane dependency add`): saídas como arn e address são preenchidas
+# sozinhas. Os mocks ficam só para o que o schema não diz: tempo e falhas.
 mocks:
   - match: {kind: Instance, apiVersion: rds.aws.m.upbound.io/v1beta1}
     readyAfter: 2   # RDS demora mais pra ficar pronto
-    status:
-      atProvider:
-        address: "{{name}}.c9x.us-east-1.rds.amazonaws.com"
 
 scenarios:
   - name: dev-minimal

@@ -1,6 +1,10 @@
 package project
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestFunctionNamesMatchCrossplaneCLI(t *testing.T) {
 	// Nomes que o `crossplane composition generate`/`function generate` v2.5.0
@@ -32,6 +36,13 @@ func TestLoadDemoProject(t *testing.T) {
 	deps := p.DependencyFunctions()
 	if len(deps) != 1 || deps[0].Name != "crossplane-contrib-function-auto-ready" {
 		t.Fatalf("unexpected dependencies: %+v", deps)
+	}
+	if provs := p.DependencyProviders(); len(provs) != 3 {
+		t.Fatalf("unexpected providers: %v", provs)
+	}
+	// schemas/ é gerado (crossplane dependency update-cache) e não vai pro git.
+	if _, err := os.Stat(filepath.Join(p.SchemasPath(), ".lock.json")); err != nil {
+		t.Skip("schemas/.lock.json ausente: rode crossplane dependency update-cache no projeto de teste")
 	}
 	if v := p.LockedVersion(deps[0].Package); v == "" {
 		t.Fatalf("expected a locked version for %s", deps[0].Package)

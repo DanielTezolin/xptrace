@@ -196,6 +196,17 @@ func (p *Project) EmbeddedFunctions() ([]EmbeddedFunction, error) {
 	return out, nil
 }
 
+// DependencyProviders lista os pacotes xpkg do projeto do tipo Provider.
+func (p *Project) DependencyProviders() []string {
+	var out []string
+	for _, d := range p.Spec.Dependencies {
+		if d.Type == "xpkg" && d.Xpkg != nil && d.Xpkg.Kind == "Provider" {
+			out = append(out, d.Xpkg.Package)
+		}
+	}
+	return out
+}
+
 // DependencyFunctions lista as dependências xpkg do projeto do tipo Function.
 func (p *Project) DependencyFunctions() []DependencyFunction {
 	var out []DependencyFunction

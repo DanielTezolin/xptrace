@@ -32,6 +32,7 @@ import (
 	"github.com/DanielTezolin/xptrace/internal/render"
 	"github.com/DanielTezolin/xptrace/internal/report"
 	"github.com/DanielTezolin/xptrace/internal/runtime"
+	"github.com/DanielTezolin/xptrace/internal/schema"
 	"github.com/DanielTezolin/xptrace/internal/sim"
 )
 
@@ -218,6 +219,9 @@ func (ss *session) run(ctx context.Context) (*model.Report, error) {
 	for _, f := range ss.rt.Functions {
 		rep.Functions = append(rep.Functions, model.Function(f))
 	}
+	if err := ss.openSchemas(rep); err != nil {
+		return nil, err
+	}
 	only := map[string]bool{}
 	for _, n := range ss.opts.Scenario {
 		only[n] = true
@@ -237,6 +241,24 @@ func (ss *session) run(ctx context.Context) (*model.Report, error) {
 	}
 	rep.DurationMs = time.Since(started).Milliseconds()
 	return rep, nil
+}
+
+// openSchemas reabre schemas/json a cada execução (o `serve` pode ver o CLI
+// regenerá-lo) e avisa quando providers declarados não têm schema.
+func (ss *session) openSchemas(rep *model.Report) error {
+	ss.simulator.Schemas = nil
+	if ss.sim.StatusFromSchemas != nil && !*ss.sim.StatusFromSchemas {
+		return nil
+	}
+	idx, err := schema.Open(filepath.Join(ss.proj.SchemasPath(), "json"))
+	if err != nil {
+		return err
+	}
+	ss.simulator.Schemas = idx
+	if provs := ss.proj.DependencyProviders(); idx == nil && len(provs) > 0 {
+		rep.Warnings = append(rep.Warnings, fmt.Sprintf("the project declares %d provider(s) but %s has no schemas: run `crossplane dependency update-cache`", len(provs), filepath.Join(ss.proj.SchemasPath(), "json")))
+	}
+	return nil
 }
 
 func printSummary(rep *model.Report) {
@@ -261,10 +283,25 @@ func printSummary(rep *model.Report) {
 		}
 		if s.Error != "" {
 			status = "ERROR: " + s.Error
+		} else if len(s.Warnings) > 0 || len(rep.Warnings) > 0 {
+			status += " (see warnings)"
 		}
 		info("%-*s  %6d  %4d  %s", w, s.Name, len(s.Steps), n, status)
 	}
 	info("(%d ms)", rep.DurationMs)
+	seen := map[string]bool{}
+	for _, wn := range rep.Warnings {
+		seen[wn] = true
+		info("warning: %s", wn)
+	}
+	for _, s := range rep.Scenarios {
+		for _, wn := range s.Warnings {
+			if !seen[wn] {
+				seen[wn] = true
+				info("warning: %s", wn)
+			}
+		}
+	}
 }
 
 func hasErrors(rep *model.Report) bool {

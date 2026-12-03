@@ -47,7 +47,9 @@ xptrace check                         # CI: falha se o que é composto mudou
 Teste com o projeto de exemplo:
 
 ```bash
-cd testdata/demo-platform && ../../bin/xptrace simulate --open
+cd testdata/demo-platform
+crossplane dependency update-cache   # 1ª vez: gera schemas/ dos providers (~5 min)
+../../bin/xptrace simulate --open
 ```
 
 O viewer guarda o estado na URL (`report.html#view=graph&scenario=prod&res=vpc`),
@@ -74,10 +76,12 @@ xrd: apis/appstacks/definition.yaml         # opcional: aplica defaults do XRD
 crossplaneVersion: v2.4.0                   # versão do engine de render
 maxSteps: 10                                # reconciles simulados por cenário
 
-mocks:                                      # status que os "providers" escrevem
+statusFromSchemas: true                     # status dos MRs a partir de schemas/json (padrão)
+
+mocks:                                      # o que o schema não diz: tempo, falhas, formatos
   - match: {kind: Instance, apiVersion: rds.aws.m.upbound.io/v1beta1}
     readyAfter: 2                           # reconciles até ficar Ready (padrão 1)
-    status:
+    status:                                 # mesclado sobre o status gerado
       atProvider:
         address: "{{name}}.rds.amazonaws.com"   # placeholders: {{name}} {{kind}} {{id}}
 
@@ -127,10 +131,28 @@ crossplane-project.yaml ─► functions/<fn> (Go) ─► go build + processo lo
   `ToDNSLabel(<repository sem registry>_<diretório>)`, por exemplo
   `my-org-demo-platformcompose-appstack`. As versões das dependências vêm do
   `schemas/.lock.json` do CLI ou, se não houver, dos tags do registry.
-- **Mocks.** Todo MR recebe `status.atProvider.id` determinístico
-  (`<kind>-<hash>`) quando fica Ready, além de `Ready`/`Synced=True`. Como os ids
-  são únicos, quando um valor de status aparece no spec de outro MR o xptrace
-  desenha a aresta de dependência, sem precisar instrumentar a function.
+- **Status dos providers.** Quando um MR fica Ready (depois de `readyAfter`
+  passos, padrão 1), ele ganha `Ready`/`Synced=True` e um `status.atProvider`
+  montado a partir do schema do CRD em `schemas/json`, que o crossplane CLI gera
+  para os providers declarados no projeto (`crossplane dependency add`). A regra
+  imita um provider upjet:
+  - campo que existe também em `spec.forProvider` (`region`, `cidrBlock`…) é
+    espelho do spec e recebe o mesmo valor;
+  - campo que só existe no status (`arn`, `address`, `ownerId`…) é saída
+    computada e recebe um valor falso único (`vpc-1a2b3c4d-arn`);
+  - `id` é sempre `<kind>-<hash>`.
+
+  Assim uma function com `if` em `status.atProvider.arn` destrava sem mock.
+  Kinds sem schema recebem só `id`, e o xptrace avisa (`warning: no schema
+  for …`), porque sem isso a simulação pode "convergir" sem criar recursos que
+  dependem de outros campos. `statusFromSchemas: false` desliga o recurso.
+- **Mocks.** Ficam para o que o schema não diz: tempo (`readyAfter`), falha
+  (`neverReady`) e valores com formato específico (`status`), mesclados por cima
+  do status gerado.
+- **Arestas.** Como os valores falsos são únicos, quando um deles aparece no spec
+  de outro MR o xptrace desenha a aresta de dependência
+  (`vpc.status.atProvider.arn → subnet-a.spec.forProvider.tags…`), sem
+  instrumentar a function.
 - **Held (segurado).** Na timeline, um recurso aparece como segurado quando a
   function emite um result que começa com `"<recurso> waiting …"`. Sem esse
   result o recurso simplesmente não aparece até ser criado.
@@ -139,8 +161,12 @@ crossplane-project.yaml ─► functions/<fn> (Go) ─► go build + processo lo
 
 - Só functions embutidas em **Go**. Python, KCL e go-templating ainda não são
   suportadas.
-- Os mocks são por `apiVersion`/`kind`/nome do recurso. Não há um "provider
-  simulado" que derive o status a partir do spec.
+- O status gerado do schema só inventa **strings** computadas. Números,
+  booleanos, listas e maps que só existem no status ficam vazios (use um mock).
+- Os valores falsos não têm o formato real (um `arn` não começa com `arn:aws:`).
+  Se a function valida o formato, use um mock.
+- Um `if` em um campo que a function **não copia** para o spec destrava
+  normalmente, mas não vira aresta no grafo.
 - `--required-schemas` e `--function-credentials` ainda não são repassados.
 - Os ids falsos só viram arestas quando a function copia o valor literal. Refs
   nativas (`*Ref`/`*Selector`) não são inferidas.

@@ -51,6 +51,7 @@ main{overflow:auto;display:flex;flex-direction:column;min-width:0}
 .summary{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;align-items:center}
 .summary .title{font:600 17px var(--mono);margin-right:8px}
 .err{background:#f851491a;border:1px solid #f8514966;color:#ffb3ad;padding:10px 12px;border-radius:6px;margin-bottom:14px;font:12.5px var(--mono);white-space:pre-wrap}
+.warnbox{background:#e3b3411a;border:1px solid #e3b34166;color:#f0d58a;padding:8px 12px;border-radius:6px;margin-bottom:10px;font:12px var(--mono);white-space:pre-wrap}
 .legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin:2px 0 12px}
 .legend span{display:flex;align-items:center;gap:6px}
 .sw{width:14px;height:14px;border-radius:3px;display:inline-block}
@@ -217,6 +218,7 @@ function statusChips(s){
 function header(sc){
   return `<div class="summary"><span class="title">${esc(sc.name)}</span>${statusChips(sc)}</div>
   ${sc.error ? `<div class="err">${esc(sc.error)}</div>` : ""}
+  ${[...(R.warnings||[]), ...(sc.warnings||[])].map(w => `<div class="warnbox">⚠ ${esc(w)}</div>`).join("")}
   ${sc.patch ? `<div class="patch"><span style="color:var(--faint)"># patch over the base XR</span>\n${esc(yamlText(sc.patch))}</div>` : ""}`;
 }
 

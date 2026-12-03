@@ -134,10 +134,18 @@ func (f *Function) RunFunction(_ context.Context, req *fnv1.RunFunctionRequest) 
 	}
 
 	// Expõe no status do XR o que já se sabe.
-	if vpcID := b.observedString("vpc", "status.atProvider.id"); vpcID != "" {
-		dxr, err := request.GetDesiredCompositeResource(req)
-		if err == nil {
-			_ = dxr.Resource.SetValue("status.vpcId", vpcID)
+	if dxr, err := request.GetDesiredCompositeResource(req); err == nil {
+		set := false
+		for field, src := range map[string][2]string{
+			"status.vpcId":            {"vpc", "status.atProvider.id"},
+			"status.databaseEndpoint": {"database", "status.atProvider.address"},
+		} {
+			if v := b.observedString(resource.Name(src[0]), src[1]); v != "" {
+				_ = dxr.Resource.SetValue(field, v)
+				set = true
+			}
+		}
+		if set {
 			_ = response.SetDesiredCompositeResource(rsp, dxr)
 		}
 	}
@@ -172,13 +180,18 @@ func (b *builder) compose(prod bool) error {
 	}
 	for i, z := range zones {
 		name := "subnet-" + z
-		if v, ok := b.need(name, map[string][2]string{"vpc": {"vpc", "status.atProvider.id"}}); ok {
+		// O arn é uma saída computada do provider: só aparece no status.
+		if v, ok := b.need(name, map[string][2]string{
+			"vpc":    {"vpc", "status.atProvider.id"},
+			"vpcArn": {"vpc", "status.atProvider.arn"},
+		}); ok {
 			if err := b.add(name, ec2, "Subnet", map[string]any{
 				"forProvider": map[string]any{
 					"region":           p.Region,
 					"vpcId":            v["vpc"],
 					"availabilityZone": p.Region + z,
 					"cidrBlock":        fmt.Sprintf("%s.%d.0/24", cidr[:len(cidr)-7], i+1),
+					"tags":             map[string]any{"platform.example.org/vpc-arn": v["vpcArn"]},
 				},
 			}); err != nil {
 				return err

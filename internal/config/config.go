@@ -34,6 +34,11 @@ type Simulation struct {
 	// Mocks simulam o status que os providers escreveriam nos recursos compostos.
 	Mocks []Mock `json:"mocks,omitempty"`
 
+	// StatusFromSchemas gera o status dos MRs a partir dos schemas que o
+	// crossplane CLI gerou em schemas/json para os providers do projeto.
+	// Padrão true.
+	StatusFromSchemas *bool `json:"statusFromSchemas,omitempty"`
+
 	// FunctionNames sobrescreve o nome da functionRef de uma function embutida,
 	// indexado pelo nome do diretório da function. Só é necessário se a regra
 	// de nomes do crossplane CLI mudar.
