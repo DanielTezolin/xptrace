@@ -1,0 +1,45 @@
+apiVersion: apiextensions.crossplane.io/v2
+kind: CompositeResourceDefinition
+metadata:
+  name: appstacks.platform.example.org
+spec:
+  group: platform.example.org
+  names:
+    categories:
+    - crossplane
+    kind: AppStack
+    plural: appstacks
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    referenceable: true
+    schema:
+      openAPIV3Schema:
+        description: AppStack is the Schema for the AppStack API.
+        properties:
+          spec:
+            description: AppStackSpec defines the desired state of AppStack.
+            properties:
+              database:
+                properties:
+                  enabled:
+                    type: boolean
+                  size:
+                    type: string
+                type: object
+              environment:
+                type: string
+              highAvailability:
+                type: boolean
+              instanceType:
+                type: string
+              region:
+                type: string
+            type: object
+          status:
+            description: AppStackStatus defines the observed state of AppStack.
+            type: object
+        required:
+        - spec
+        type: object
+    served: true

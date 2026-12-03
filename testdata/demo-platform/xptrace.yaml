@@ -1,0 +1,51 @@
+apiVersion: xptrace.dev/v1alpha1
+kind: Simulation
+
+composition: apis/appstacks/composition.yaml
+xr: examples/appstack/appstack.yaml
+xrd: apis/appstacks/definition.yaml
+crossplaneVersion: v2.4.0
+maxSteps: 10
+
+# Status falso que os "providers" escrevem. Todo recurso ganha
+# status.atProvider.id automaticamente; aqui só o que for além disso.
+mocks:
+  - match: {kind: Instance, apiVersion: rds.aws.m.upbound.io/v1beta1}
+    readyAfter: 2   # RDS demora mais pra ficar pronto
+    status:
+      atProvider:
+        address: "{{name}}.c9x.us-east-1.rds.amazonaws.com"
+
+scenarios:
+  - name: dev-minimal
+    description: Defaults do exemplo — 1 AZ, sem banco
+
+  - name: dev-with-database
+    description: Liga o banco em dev
+    patch:
+      spec:
+        database: {enabled: true, size: medium}
+
+  - name: high-availability
+    description: 2 AZs, sem banco
+    patch:
+      spec:
+        highAvailability: true
+
+  - name: prod-full
+    description: prod + HA + banco large (multi-AZ, alarmes)
+    patch:
+      spec:
+        environment: prod
+        highAvailability: true
+        database: {enabled: true, size: large}
+
+  - name: prod-subnet-group-stuck
+    description: O provider nunca deixa o DB SubnetGroup pronto
+    patch:
+      spec:
+        environment: prod
+        database: {enabled: true}
+    mocks:
+      - match: {resourceName: db-subnet-group}
+        neverReady: true

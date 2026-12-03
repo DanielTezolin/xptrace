@@ -1,0 +1,13 @@
+apiVersion: platform.example.org/v1alpha1
+kind: AppStack
+metadata:
+  name: shop
+  namespace: default
+spec:
+  region: us-east-1
+  environment: dev
+  highAvailability: false
+  database:
+    enabled: false
+    size: small
+  instanceType: t3.micro

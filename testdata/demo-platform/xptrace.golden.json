@@ -1,0 +1,476 @@
+{
+  "scenarios": {
+    "dev-minimal": {
+      "converged": true,
+      "ready": true,
+      "steps": 5,
+      "resources": {
+        "instance-a": {
+          "apiVersion": "ec2.aws.m.upbound.io/v1beta1",
+          "kind": "Instance",
+          "firstStep": 3,
+          "spec": {
+            "forProvider": {
+              "instanceType": "t3.micro",
+              "region": "us-east-1",
+              "subnetId": "subnet-d3588ab5",
+              "vpcSecurityGroupIds": [
+                "securitygroup-8f63ed81"
+              ]
+            }
+          }
+        },
+        "security-group": {
+          "apiVersion": "ec2.aws.m.upbound.io/v1beta1",
+          "kind": "SecurityGroup",
+          "firstStep": 2,
+          "spec": {
+            "forProvider": {
+              "description": "appstack",
+              "region": "us-east-1",
+              "vpcId": "vpc-f8128fa1"
+            }
+          }
+        },
+        "subnet-a": {
+          "apiVersion": "ec2.aws.m.upbound.io/v1beta1",
+          "kind": "Subnet",
+          "firstStep": 2,
+          "spec": {
+            "forProvider": {
+              "availabilityZone": "us-east-1a",
+              "cidrBlock": "10.0.1.0/24",
+              "region": "us-east-1",
+              "vpcId": "vpc-f8128fa1"
+            }
+          }
+        },
+        "vpc": {
+          "apiVersion": "ec2.aws.m.upbound.io/v1beta1",
+          "kind": "VPC",
+          "firstStep": 1,
+          "spec": {
+            "forProvider": {
+              "cidrBlock": "10.0.0.0/16",
+              "enableDnsHostnames": true,
+              "region": "us-east-1"
+            }
+          }
+        }
+      }
+    },
+    "dev-with-database": {
+      "converged": true,
+      "ready": true,
+      "steps": 7,
+      "resources": {
+        "database": {
+          "apiVersion": "rds.aws.m.upbound.io/v1beta1",
+          "kind": "Instance",
+          "firstStep": 4,
+          "spec": {
+            "forProvider": {
+              "allocatedStorage": 20,
+              "dbSubnetGroupName": "subnetgroup-5c1a4e22",
+              "engine": "postgres",
+              "instanceClass": "db.t3.medium",
+              "multiAz": false,
+              "region": "us-east-1"
+            }
+          }
+        },
+        "db-subnet-group": {
+          "apiVersion": "rds.aws.m.upbound.io/v1beta1",
+          "kind": "SubnetGroup",
+          "firstStep": 3,
+          "spec": {
+            "forProvider": {
+              "region": "us-east-1",
+              "subnetIds": [
+                "subnet-d3588ab5"
+              ]
+            }
+          }
+        },
+        "instance-a": {
+          "apiVersion": "ec2.aws.m.upbound.io/v1beta1",
+          "kind": "Instance",
+          "firstStep": 3,
+          "spec": {
+            "forProvider": {
+              "instanceType": "t3.micro",
+              "region": "us-east-1",
+              "subnetId": "subnet-d3588ab5",
+              "vpcSecurityGroupIds": [
+                "securitygroup-8f63ed81"
+              ]
+            }
+          }
+        },
+        "security-group": {
+          "apiVersion": "ec2.aws.m.upbound.io/v1beta1",
+          "kind": "SecurityGroup",
+          "firstStep": 2,
+          "spec": {
+            "forProvider": {
+              "description": "appstack",
+              "region": "us-east-1",
+              "vpcId": "vpc-f8128fa1"
+            }
+          }
+        },
+        "subnet-a": {
+          "apiVersion": "ec2.aws.m.upbound.io/v1beta1",
+          "kind": "Subnet",
+          "firstStep": 2,
+          "spec": {
+            "forProvider": {
+              "availabilityZone": "us-east-1a",
+              "cidrBlock": "10.0.1.0/24",
+              "region": "us-east-1",
+              "vpcId": "vpc-f8128fa1"
+            }
+          }
+        },
+        "vpc": {
+          "apiVersion": "ec2.aws.m.upbound.io/v1beta1",
+          "kind": "VPC",
+          "firstStep": 1,
+          "spec": {
+            "forProvider": {
+              "cidrBlock": "10.0.0.0/16",
+              "enableDnsHostnames": true,
+              "region": "us-east-1"
+            }
+          }
+        }
+      }
+    },
+    "high-availability": {
+      "converged": true,
+      "ready": true,
+      "steps": 5,
+      "resources": {
+        "instance-a": {
+          "apiVersion": "ec2.aws.m.upbound.io/v1beta1",
+          "kind": "Instance",
+          "firstStep": 3,
+          "spec": {
+            "forProvider": {
+              "instanceType": "t3.micro",
+              "region": "us-east-1",
+              "subnetId": "subnet-d3588ab5",
+              "vpcSecurityGroupIds": [
+                "securitygroup-8f63ed81"
+              ]
+            }
+          }
+        },
+        "instance-b": {
+          "apiVersion": "ec2.aws.m.upbound.io/v1beta1",
+          "kind": "Instance",
+          "firstStep": 3,
+          "spec": {
+            "forProvider": {
+              "instanceType": "t3.micro",
+              "region": "us-east-1",
+              "subnetId": "subnet-79aef017",
+              "vpcSecurityGroupIds": [
+                "securitygroup-8f63ed81"
+              ]
+            }
+          }
+        },
+        "security-group": {
+          "apiVersion": "ec2.aws.m.upbound.io/v1beta1",
+          "kind": "SecurityGroup",
+          "firstStep": 2,
+          "spec": {
+            "forProvider": {
+              "description": "appstack",
+              "region": "us-east-1",
+              "vpcId": "vpc-f8128fa1"
+            }
+          }
+        },
+        "subnet-a": {
+          "apiVersion": "ec2.aws.m.upbound.io/v1beta1",
+          "kind": "Subnet",
+          "firstStep": 2,
+          "spec": {
+            "forProvider": {
+              "availabilityZone": "us-east-1a",
+              "cidrBlock": "10.0.1.0/24",
+              "region": "us-east-1",
+              "vpcId": "vpc-f8128fa1"
+            }
+          }
+        },
+        "subnet-b": {
+          "apiVersion": "ec2.aws.m.upbound.io/v1beta1",
+          "kind": "Subnet",
+          "firstStep": 2,
+          "spec": {
+            "forProvider": {
+              "availabilityZone": "us-east-1b",
+              "cidrBlock": "10.0.2.0/24",
+              "region": "us-east-1",
+              "vpcId": "vpc-f8128fa1"
+            }
+          }
+        },
+        "vpc": {
+          "apiVersion": "ec2.aws.m.upbound.io/v1beta1",
+          "kind": "VPC",
+          "firstStep": 1,
+          "spec": {
+            "forProvider": {
+              "cidrBlock": "10.0.0.0/16",
+              "enableDnsHostnames": true,
+              "region": "us-east-1"
+            }
+          }
+        }
+      }
+    },
+    "prod-full": {
+      "converged": true,
+      "ready": true,
+      "steps": 7,
+      "resources": {
+        "cpu-alarm-a": {
+          "apiVersion": "cloudwatch.aws.m.upbound.io/v1beta1",
+          "kind": "MetricAlarm",
+          "firstStep": 4,
+          "spec": {
+            "forProvider": {
+              "comparisonOperator": "GreaterThanThreshold",
+              "dimensions": {
+                "InstanceId": "instance-7c838a96"
+              },
+              "metricName": "CPUUtilization",
+              "namespace": "AWS/EC2",
+              "region": "us-east-1",
+              "threshold": 80
+            }
+          }
+        },
+        "cpu-alarm-b": {
+          "apiVersion": "cloudwatch.aws.m.upbound.io/v1beta1",
+          "kind": "MetricAlarm",
+          "firstStep": 4,
+          "spec": {
+            "forProvider": {
+              "comparisonOperator": "GreaterThanThreshold",
+              "dimensions": {
+                "InstanceId": "instance-b7fa25bf"
+              },
+              "metricName": "CPUUtilization",
+              "namespace": "AWS/EC2",
+              "region": "us-east-1",
+              "threshold": 80
+            }
+          }
+        },
+        "database": {
+          "apiVersion": "rds.aws.m.upbound.io/v1beta1",
+          "kind": "Instance",
+          "firstStep": 4,
+          "spec": {
+            "forProvider": {
+              "allocatedStorage": 20,
+              "dbSubnetGroupName": "subnetgroup-5c1a4e22",
+              "engine": "postgres",
+              "instanceClass": "db.r6g.large",
+              "multiAz": true,
+              "region": "us-east-1"
+            }
+          }
+        },
+        "db-subnet-group": {
+          "apiVersion": "rds.aws.m.upbound.io/v1beta1",
+          "kind": "SubnetGroup",
+          "firstStep": 3,
+          "spec": {
+            "forProvider": {
+              "region": "us-east-1",
+              "subnetIds": [
+                "subnet-d3588ab5",
+                "subnet-79aef017"
+              ]
+            }
+          }
+        },
+        "instance-a": {
+          "apiVersion": "ec2.aws.m.upbound.io/v1beta1",
+          "kind": "Instance",
+          "firstStep": 3,
+          "spec": {
+            "forProvider": {
+              "instanceType": "m6i.large",
+              "region": "us-east-1",
+              "subnetId": "subnet-d3588ab5",
+              "vpcSecurityGroupIds": [
+                "securitygroup-8f63ed81"
+              ]
+            }
+          }
+        },
+        "instance-b": {
+          "apiVersion": "ec2.aws.m.upbound.io/v1beta1",
+          "kind": "Instance",
+          "firstStep": 3,
+          "spec": {
+            "forProvider": {
+              "instanceType": "m6i.large",
+              "region": "us-east-1",
+              "subnetId": "subnet-79aef017",
+              "vpcSecurityGroupIds": [
+                "securitygroup-8f63ed81"
+              ]
+            }
+          }
+        },
+        "security-group": {
+          "apiVersion": "ec2.aws.m.upbound.io/v1beta1",
+          "kind": "SecurityGroup",
+          "firstStep": 2,
+          "spec": {
+            "forProvider": {
+              "description": "appstack",
+              "region": "us-east-1",
+              "vpcId": "vpc-f8128fa1"
+            }
+          }
+        },
+        "subnet-a": {
+          "apiVersion": "ec2.aws.m.upbound.io/v1beta1",
+          "kind": "Subnet",
+          "firstStep": 2,
+          "spec": {
+            "forProvider": {
+              "availabilityZone": "us-east-1a",
+              "cidrBlock": "10.100.1.0/24",
+              "region": "us-east-1",
+              "vpcId": "vpc-f8128fa1"
+            }
+          }
+        },
+        "subnet-b": {
+          "apiVersion": "ec2.aws.m.upbound.io/v1beta1",
+          "kind": "Subnet",
+          "firstStep": 2,
+          "spec": {
+            "forProvider": {
+              "availabilityZone": "us-east-1b",
+              "cidrBlock": "10.100.2.0/24",
+              "region": "us-east-1",
+              "vpcId": "vpc-f8128fa1"
+            }
+          }
+        },
+        "vpc": {
+          "apiVersion": "ec2.aws.m.upbound.io/v1beta1",
+          "kind": "VPC",
+          "firstStep": 1,
+          "spec": {
+            "forProvider": {
+              "cidrBlock": "10.100.0.0/16",
+              "enableDnsHostnames": true,
+              "region": "us-east-1"
+            }
+          }
+        }
+      }
+    },
+    "prod-subnet-group-stuck": {
+      "converged": true,
+      "ready": false,
+      "steps": 6,
+      "resources": {
+        "cpu-alarm-a": {
+          "apiVersion": "cloudwatch.aws.m.upbound.io/v1beta1",
+          "kind": "MetricAlarm",
+          "firstStep": 4,
+          "spec": {
+            "forProvider": {
+              "comparisonOperator": "GreaterThanThreshold",
+              "dimensions": {
+                "InstanceId": "instance-7c838a96"
+              },
+              "metricName": "CPUUtilization",
+              "namespace": "AWS/EC2",
+              "region": "us-east-1",
+              "threshold": 80
+            }
+          }
+        },
+        "db-subnet-group": {
+          "apiVersion": "rds.aws.m.upbound.io/v1beta1",
+          "kind": "SubnetGroup",
+          "firstStep": 3,
+          "spec": {
+            "forProvider": {
+              "region": "us-east-1",
+              "subnetIds": [
+                "subnet-d3588ab5"
+              ]
+            }
+          }
+        },
+        "instance-a": {
+          "apiVersion": "ec2.aws.m.upbound.io/v1beta1",
+          "kind": "Instance",
+          "firstStep": 3,
+          "spec": {
+            "forProvider": {
+              "instanceType": "m6i.large",
+              "region": "us-east-1",
+              "subnetId": "subnet-d3588ab5",
+              "vpcSecurityGroupIds": [
+                "securitygroup-8f63ed81"
+              ]
+            }
+          }
+        },
+        "security-group": {
+          "apiVersion": "ec2.aws.m.upbound.io/v1beta1",
+          "kind": "SecurityGroup",
+          "firstStep": 2,
+          "spec": {
+            "forProvider": {
+              "description": "appstack",
+              "region": "us-east-1",
+              "vpcId": "vpc-f8128fa1"
+            }
+          }
+        },
+        "subnet-a": {
+          "apiVersion": "ec2.aws.m.upbound.io/v1beta1",
+          "kind": "Subnet",
+          "firstStep": 2,
+          "spec": {
+            "forProvider": {
+              "availabilityZone": "us-east-1a",
+              "cidrBlock": "10.100.1.0/24",
+              "region": "us-east-1",
+              "vpcId": "vpc-f8128fa1"
+            }
+          }
+        },
+        "vpc": {
+          "apiVersion": "ec2.aws.m.upbound.io/v1beta1",
+          "kind": "VPC",
+          "firstStep": 1,
+          "spec": {
+            "forProvider": {
+              "cidrBlock": "10.100.0.0/16",
+              "enableDnsHostnames": true,
+              "region": "us-east-1"
+            }
+          }
+        }
+      }
+    }
+  }
+}

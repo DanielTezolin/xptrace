@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>xptrace — composition simulation</title>
+<style>
+:root{
+  --bg:#0d1117;--panel:#141a22;--panel2:#1a222d;--line:#263241;--line2:#33414f;
+  --text:#d9e1ea;--muted:#8b98a9;--faint:#5c6878;
+  --accent:#5eead4;--added:#3fb950;--changed:#e3b341;--removed:#f85149;--ready:#58a6ff;--held:#a371f7;
+  --mono:ui-monospace,SFMono-Regular,"JetBrains Mono",Menlo,Consolas,monospace;
+  --sans:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.45 var(--sans)}
+button{font:inherit;color:inherit}
+.app{display:grid;grid-template-columns:270px 1fr;grid-template-rows:auto 1fr;height:100vh}
+header{grid-column:1/3;display:flex;align-items:center;gap:18px;padding:12px 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+.brand{font:600 15px var(--mono);letter-spacing:.02em;color:var(--accent)}
+.brand span{color:var(--muted);font-weight:400}
+.meta{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:12.5px}
+.meta b{color:var(--text);font-weight:500;font-family:var(--mono);font-size:12px}
+.live{margin-left:auto;font:12px var(--mono);color:var(--muted);display:flex;align-items:center;gap:6px}
+.live[hidden]{display:none}
+.live i{width:8px;height:8px;border-radius:50%;background:var(--faint)}
+.live.on i{background:var(--added);box-shadow:0 0 0 3px #3fb95033}
+aside{border-right:1px solid var(--line);overflow:auto;background:var(--panel)}
+aside h3,.section-title{margin:0;padding:14px 16px 8px;font:600 11px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+.sc{display:block;width:100%;text-align:left;background:none;border:0;border-left:3px solid transparent;padding:10px 14px 10px 13px;cursor:pointer}
+.sc:hover{background:var(--panel2)}
+.sc.active{background:var(--panel2);border-left-color:var(--accent)}
+.sc .n{font:500 13.5px var(--mono)}
+.sc .d{color:var(--muted);font-size:12px;margin-top:2px}
+.sc .chips{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+.chip{font:11px var(--mono);padding:1px 7px;border-radius:10px;border:1px solid var(--line2);color:var(--muted);white-space:nowrap}
+.chip.ok{color:var(--added);border-color:#3fb95055}
+.chip.bad{color:var(--removed);border-color:#f8514955}
+.chip.warn{color:var(--changed);border-color:#e3b34155}
+.pipeline{padding:4px 16px 16px;font:12px var(--mono);color:var(--muted)}
+.pipeline div{padding:3px 0;display:flex;gap:8px}
+.pipeline .o{color:var(--faint)}
+main{overflow:auto;display:flex;flex-direction:column;min-width:0}
+.tabs{display:flex;gap:2px;padding:0 20px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:3}
+.tab{background:none;border:0;padding:11px 14px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent}
+.tab.active{color:var(--text);border-bottom-color:var(--accent)}
+.tab:hover{color:var(--text)}
+.content{display:grid;grid-template-columns:1fr 380px;min-height:0;flex:1}
+.view{padding:18px 20px;overflow:auto;min-width:0}
+.detail{border-left:1px solid var(--line);background:var(--panel);overflow:auto;padding:0 0 20px}
+.summary{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;align-items:center}
+.summary .title{font:600 17px var(--mono);margin-right:8px}
+.err{background:#f851491a;border:1px solid #f8514966;color:#ffb3ad;padding:10px 12px;border-radius:6px;margin-bottom:14px;font:12.5px var(--mono);white-space:pre-wrap}
+.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin:2px 0 12px}
+.legend span{display:flex;align-items:center;gap:6px}
+.sw{width:14px;height:14px;border-radius:3px;display:inline-block}
+/* linha do tempo */
+.tl{border-collapse:separate;border-spacing:0;font-size:13px}
+.tl th{position:sticky;top:0;background:var(--bg);z-index:1;font:500 11.5px var(--mono);color:var(--muted);padding:6px 4px;text-align:center;cursor:pointer;border-bottom:1px solid var(--line)}
+.tl th.sel{color:var(--accent)}
+.tl th small{display:block;color:var(--faint);font-size:10.5px}
+.tl td{padding:3px 2px;border-bottom:1px solid #1b232d}
+.tl td.res{padding-right:14px;white-space:nowrap;cursor:pointer}
+.tl td.res .k{font:11px var(--mono);color:var(--faint)}
+.tl td.res .nm{font:500 13px var(--mono)}
+.tl tr.sel td.res .nm{color:var(--accent)}
+.cell{width:74px;height:30px;border-radius:5px;display:flex;align-items:center;justify-content:center;gap:5px;font:600 12px var(--mono);cursor:pointer;position:relative;border:1px solid transparent}
+.cell.added{background:#3fb9502b;border-color:#3fb95088;color:var(--added)}
+.cell.changed{background:#e3b3412b;border-color:#e3b34188;color:var(--changed)}
+.cell.unchanged{background:#2a3644;color:var(--muted)}
+.cell.removed{background:transparent;border:1px dashed #f8514999;color:var(--removed)}
+.cell.held{background:repeating-linear-gradient(45deg,#a371f71a 0 6px,transparent 6px 12px);border:1px dashed #a371f755;color:var(--held)}
+.cell.sel{outline:2px solid var(--accent);outline-offset:1px}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--ready);display:inline-block}
+.xrrow td{padding-top:8px}
+.xrcell{width:74px;height:22px;border-radius:5px;display:flex;align-items:center;justify-content:center;font:11px var(--mono);color:var(--muted);border:1px solid var(--line)}
+.xrcell.ok{color:var(--added);border-color:#3fb95066}
+/* grafo */
+.graph{position:relative}
+.graph svg{position:absolute;inset:0;pointer-events:none;overflow:visible}
+.gcols{display:flex;gap:64px;position:relative;align-items:flex-start}
+.gcol{display:flex;flex-direction:column;gap:12px;min-width:190px}
+.gcol h4{margin:0 0 2px;font:500 11.5px var(--mono);color:var(--faint);text-transform:uppercase;letter-spacing:.06em}
+.node{background:var(--panel2);border:1px solid var(--line2);border-radius:7px;padding:8px 10px;cursor:pointer}
+.node:hover{border-color:var(--accent)}
+.node.sel{border-color:var(--accent);box-shadow:0 0 0 3px #5eead41f}
+.node.xr{border-color:#5eead466}
+.node .k{font:11px var(--mono);color:var(--faint)}
+.node .nm{font:500 13px var(--mono)}
+.node .chips{margin-top:5px;display:flex;gap:5px;flex-wrap:wrap}
+.node.removed{opacity:.55;border-style:dashed}
+/* matriz */
+.mx{border-collapse:collapse;font-size:13px}
+.mx th,.mx td{border:1px solid var(--line);padding:6px 10px;text-align:center}
+.mx th{font:500 12px var(--mono);color:var(--muted);background:var(--panel);position:sticky;top:0}
+.mx td.r{text-align:left;font:500 12.5px var(--mono);white-space:nowrap}
+.mx td.r .k{color:var(--faint);font-size:11px;display:block}
+.mx tr.diff td.r{border-left:3px solid var(--changed)}
+.mx .p{font:12px var(--mono);color:var(--added)}
+.mx .no{color:var(--faint)}
+.mx tr.tot td{background:#ffffff05;font:12px var(--mono);color:var(--muted)}
+.mx th.cur{color:var(--accent)}
+/* eventos */
+.ev-step{margin-bottom:18px}
+.ev-step h4{margin:0 0 6px;font:600 12.5px var(--mono);color:var(--muted)}
+.ev{display:grid;grid-template-columns:70px 140px 1fr;gap:10px;padding:5px 8px;border-radius:5px;font-size:12.5px}
+.ev:nth-child(odd){background:#ffffff05}
+.ev .sev{font:11px var(--mono)}
+.ev .sev.Warning{color:var(--changed)}.ev .sev.Fatal{color:var(--removed)}.ev .sev.Normal{color:var(--faint)}
+.ev .st{font:11.5px var(--mono);color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* detalhe */
+.detail h2{font:600 14px var(--mono);margin:0;padding:16px 16px 4px;word-break:break-all}
+.detail .sub{padding:0 16px 10px;color:var(--muted);font-size:12px;font-family:var(--mono)}
+.kv{padding:0 16px;display:grid;grid-template-columns:110px 1fr;gap:4px 10px;font-size:12.5px}
+.kv dt{color:var(--faint)}.kv dd{margin:0;font-family:var(--mono);font-size:12px;word-break:break-all}
+pre.yaml{margin:8px 12px 0;padding:10px 12px;background:var(--bg);border:1px solid var(--line);border-radius:6px;font:12px/1.5 var(--mono);overflow:auto;white-space:pre}
+pre.yaml .hl{background:#e3b34126;color:#ffd97a;display:inline-block;width:100%}
+pre.yaml .key{color:#8fb8ff}
+.dep{padding:2px 16px;font:12px var(--mono);color:var(--muted)}
+.dep a{color:var(--accent);cursor:pointer;text-decoration:none}
+.dep .path{color:var(--faint)}
+.empty{color:var(--faint);padding:16px;font-size:13px}
+.patch{font:12px var(--mono);color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0 0 14px;white-space:pre}
+@media (max-width:1100px){.content{grid-template-columns:1fr}.detail{border-left:0;border-top:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">xptrace <span>/ composition simulator</span></div>
+    <div class="meta" id="meta"></div>
+    <div class="live" id="live" hidden><i></i><span>live</span></div>
+  </header>
+  <aside>
+    <h3>Scenarios</h3>
+    <div id="scenarios"></div>
+    <h3>Pipeline</h3>
+    <div class="pipeline" id="pipeline"></div>
+  </aside>
+  <main>
+    <nav class="tabs" id="tabs">
+      <button class="tab" data-v="timeline">Timeline</button>
+      <button class="tab" data-v="graph">Graph</button>
+      <button class="tab" data-v="matrix">Scenario matrix</button>
+      <button class="tab" data-v="events">Events</button>
+    </nav>
+    <div class="content">
+      <section class="view" id="view"></section>
+      <section class="detail" id="detail"></section>
+    </div>
+  </main>
+</div>
+<script id="xptrace-data" type="application/json">__XPTRACE_DATA__</script>
+<script>
+const LIVE = __XPTRACE_LIVE__;
+let R = null;
+const S = {scenario: null, view: "timeline", step: null, res: null};
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+// Estado na URL: #view=graph&scenario=prod&res=vpc&step=2
+(function readHash(){
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get("view")) S.view = h.get("view");
+  if (h.get("scenario")) S.scenario = h.get("scenario");
+  if (h.get("res")) S.res = h.get("res");
+  if (h.get("step")) S.step = +h.get("step");
+})();
+function writeHash(){
+  const h = new URLSearchParams();
+  h.set("view", S.view); if (S.scenario) h.set("scenario", S.scenario);
+  if (S.res) h.set("res", S.res); if (S.step) h.set("step", S.step);
+  history.replaceState(null, "", "#" + h);
+}
+function load(data){
+  R = data;
+  if (!R.scenarios.find(s => s.name === S.scenario)) S.scenario = R.scenarios[0]?.name;
+  const sc = cur();
+  if (sc && (S.step == null || S.step > sc.steps.length)) S.step = sc.steps.length || null;
+  render();
+}
+const cur = () => R.scenarios.find(s => s.name === S.scenario);
+
+function render(){
+  $("#meta").innerHTML = [
+    ["project", R.project], ["composition", R.composition], ["XR", R.compositeKind],
+    ["crossplane", R.crossplaneVersion], ["generated", new Date(R.generatedAt).toLocaleString()],
+  ].map(([k,v]) => `<span>${k} <b>${esc(v)}</b></span>`).join("");
+  $("#scenarios").innerHTML = R.scenarios.map(s => `
+    <button class="sc ${s.name===S.scenario?"active":""}" data-s="${esc(s.name)}">
+      <div class="n">${esc(s.name)}</div>
+      ${s.description?`<div class="d">${esc(s.description)}</div>`:""}
+      <div class="chips">${statusChips(s)}</div>
+    </button>`).join("");
+  document.querySelectorAll(".sc").forEach(b => b.onclick = () => { S.scenario = b.dataset.s; S.step = cur().steps.length || null; S.res = null; render(); });
+  const fn = Object.fromEntries(R.functions.map(f => [f.name, f]));
+  $("#pipeline").innerHTML = R.pipeline.map((p,i) => `<div><span class="o">${i+1}.</span><span>${esc(p.step)}<br><span class="o">${fn[p.function]?.origin==="embedded"?"embedded · "+esc(fn[p.function].source):esc(fn[p.function]?.package||p.function)}</span></span></div>`).join("");
+  document.querySelectorAll(".tab").forEach(t => { t.classList.toggle("active", t.dataset.v === S.view); t.onclick = () => { S.view = t.dataset.v; render(); }; });
+  const v = $("#view");
+  v.innerHTML = ({timeline, graph, matrix, events})[S.view]();
+  bindView();
+  if (S.view === "graph") drawEdges();
+  detail();
+  writeHash();
+}
+
+function statusChips(s){
+  const n = s.resources.filter(r => !r.removedStep).length;
+  return [
+    s.error ? `<span class="chip bad">error</span>` : s.converged ? `<span class="chip ok">converged</span>` : `<span class="chip warn">did not converge</span>`,
+    `<span class="chip">${s.steps.length} step${s.steps.length===1?"":"s"}</span>`,
+    `<span class="chip">${n} MR${n===1?"":"s"}</span>`,
+    s.ready ? `<span class="chip ok">XR ready</span>` : `<span class="chip">XR not ready</span>`,
+  ].join("");
+}
+
+function header(sc){
+  return `<div class="summary"><span class="title">${esc(sc.name)}</span>${statusChips(sc)}</div>
+  ${sc.error ? `<div class="err">${esc(sc.error)}</div>` : ""}
+  ${sc.patch ? `<div class="patch"><span style="color:var(--faint)"># patch over the base XR</span>\n${esc(yamlText(sc.patch))}</div>` : ""}`;
+}
+
+/* ---------- linha do tempo ---------- */
+function stateAt(sc, step, name){ return sc.steps[step-1]?.resources.find(r => r.name === name); }
+function heldMsg(sc, step, name){
+  return (sc.steps[step-1]?.results || []).find(r => r.message.startsWith(name+" ") || r.message.includes(`"${name}"`) && /wait|pending/i.test(r.message));
+}
+function timeline(){
+  const sc = cur(); if (!sc) return `<div class="empty">No scenarios.</div>`;
+  const steps = sc.steps;
+  let h = header(sc) + `<div class="legend">
+    <span><i class="sw" style="background:#3fb9502b;border:1px solid #3fb95088"></i>added</span>
+    <span><i class="sw" style="background:#e3b3412b;border:1px solid #e3b34188"></i>changed</span>
+    <span><i class="sw" style="background:#2a3644"></i>unchanged</span>
+    <span><i class="sw" style="border:1px dashed #f85149"></i>removed</span>
+    <span><i class="sw" style="background:repeating-linear-gradient(45deg,#a371f744 0 3px,transparent 3px 6px);border:1px dashed #a371f7"></i>held (waiting for a dependency)</span>
+    <span><i class="dot"></i>pipeline saw it Ready</span></div>`;
+  const names = sc.resources.map(r => r.name);
+  const held = heldNames(sc);
+  const allNames = [...names, ...held.filter(n => !names.includes(n))];
+  h += `<table class="tl"><thead><tr><th style="text-align:left;cursor:default">resource</th>${steps.map(st =>
+    `<th data-step="${st.index}" class="${st.index===S.step?"sel":""}">step ${st.index}<small>${st.results.length} event${st.results.length===1?"":"s"}</small></th>`).join("")}</tr></thead><tbody>`;
+  for (const n of allNames){
+    const meta = sc.resources.find(r => r.name === n);
+    h += `<tr class="${n===S.res?"sel":""}"><td class="res" data-res="${esc(n)}"><div class="k">${esc(meta?meta.kind:"never composed")}</div><div class="nm">${esc(n)}</div></td>`;
+    for (const st of steps){
+      const rs = stateAt(sc, st.index, n);
+      const sel = n===S.res && st.index===S.step ? " sel" : "";
+      if (rs){
+        const sym = {added:"+",changed:"~",unchanged:"",removed:"×"}[rs.change];
+        h += `<td><div class="cell ${rs.change}${sel}" data-res="${esc(n)}" data-step="${st.index}" title="${rs.change}${rs.changedPaths?": "+esc(rs.changedPaths.join(", ")):""}">${sym}${rs.ready?'<i class="dot"></i>':""}</div></td>`;
+      } else if (heldMsg(sc, st.index, n)){
+        h += `<td><div class="cell held${sel}" data-res="${esc(n)}" data-step="${st.index}" title="${esc(heldMsg(sc, st.index, n).message)}">…</div></td>`;
+      } else h += `<td></td>`;
+    }
+    h += `</tr>`;
+  }
+  h += `<tr class="xrrow"><td class="res"><div class="k">${esc(R.compositeKind)}</div><div class="nm">XR</div></td>${steps.map(st =>
+    `<td><div class="xrcell ${st.xrReady?"ok":""}">${st.error?"error":st.xrReady?"Ready":"—"}</div></td>`).join("")}</tr>`;
+  return h + `</tbody></table>`;
+}
+function heldNames(sc){
+  const out = new Set();
+  for (const st of sc.steps) for (const r of st.results){ const m = r.message.match(/^([a-z0-9][a-z0-9-]*) (waiting)\b/i); if (m) out.add(m[1]); }
+  return [...out];
+}
+
+/* ---------- grafo ---------- */
+function graph(){
+  const sc = cur(); if (!sc) return "";
+  const cols = {};
+  for (const r of sc.resources) (cols[r.firstStep] ??= []).push(r);
+  const inbound = new Set(sc.edges.map(e => e.to));
+  let h = header(sc) + `<div class="legend"><span>columns = step at which the MR first appears · arrows = a status value of one MR used in another MR's spec (inferred)</span></div>`;
+  h += `<div class="graph" id="graph"><svg id="edges"></svg><div class="gcols">`;
+  h += `<div class="gcol"><h4>XR</h4><div class="node xr" data-node="__xr"><div class="k">${esc(R.compositeKind)}</div><div class="nm">${esc(sc.name)}</div></div></div>`;
+  for (const k of Object.keys(cols).map(Number).sort((a,b)=>a-b)){
+    h += `<div class="gcol"><h4>step ${k}</h4>` + cols[k].map(r => `
+      <div class="node ${r.name===S.res?"sel":""} ${r.removedStep?"removed":""}" data-node="${esc(r.name)}" data-res="${esc(r.name)}">
+        <div class="k">${esc(r.kind)} · ${esc(r.apiVersion.split("/")[0].split(".")[0])}</div>
+        <div class="nm">${esc(r.name)}</div>
+        <div class="chips">${r.readyStep?`<span class="chip ok">ready at ${r.readyStep}</span>`:`<span class="chip">not ready</span>`}${r.removedStep?`<span class="chip bad">removed at ${r.removedStep}</span>`:""}</div>
+      </div>`).join("") + `</div>`;
+  }
+  h += `</div></div>`;
+  S._roots = sc.resources.filter(r => !inbound.has(r.name)).map(r => r.name);
+  return h;
+}
+function drawEdges(){
+  const sc = cur(), g = $("#graph"), svg = $("#edges"); if (!g) return;
+  const box = g.getBoundingClientRect();
+  const pos = n => { const el = g.querySelector(`[data-node="${CSS.escape(n)}"]`); if (!el) return null; const b = el.getBoundingClientRect(); return {l:b.left-box.left, r:b.right-box.left, y:b.top-box.top+b.height/2}; };
+  const seen = new Set(); let p = "";
+  const line = (a, b, color, dash, label) => {
+    const A = pos(a), B = pos(b); if (!A || !B) return;
+    const x1 = A.r, x2 = B.l, dx = Math.max(30, (x2-x1)/2);
+    p += `<path d="M${x1},${A.y} C${x1+dx},${A.y} ${x2-dx},${B.y} ${x2},${B.y}" fill="none" stroke="${color}" stroke-width="1.5" ${dash?'stroke-dasharray="4 4"':""} marker-end="url(#arr${dash?"d":""})"><title>${esc(label)}</title></path>`;
+  };
+  for (const e of sc.edges){ const k = e.from+">"+e.to; if (seen.has(k)) continue; seen.add(k);
+    const lbl = sc.edges.filter(x => x.from===e.from && x.to===e.to).map(x => `${x.from}.${x.fromPath} → ${x.to}.${x.toPath}`).join("\n");
+    const hot = S.res && (e.from===S.res || e.to===S.res);
+    line(e.from, e.to, hot ? "#5eead4" : "#58a6ffaa", false, lbl); }
+  for (const r of S._roots || []) line("__xr", r, "#5c6878", true, "composed by the XR");
+  svg.setAttribute("width", g.scrollWidth); svg.setAttribute("height", g.scrollHeight);
+  svg.innerHTML = `<defs><marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#58a6ff"/></marker><marker id="arrd" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5c6878"/></marker></defs>` + p;
+}
+
+/* ---------- matriz ---------- */
+function matrix(){
+  const scs = R.scenarios;
+  const names = [];
+  for (const s of scs) for (const r of s.resources) if (!names.includes(r.name)) names.push(r.name);
+  let h = `<div class="summary"><span class="title">Scenario × MR matrix</span></div><div class="legend"><span>cell = step at which the MR appears · rows with a yellow border differ between scenarios · click to open</span></div>`;
+  h += `<table class="mx"><thead><tr><th style="text-align:left">MR</th>${scs.map(s => `<th class="${s.name===S.scenario?"cur":""}">${esc(s.name)}</th>`).join("")}</tr></thead><tbody>`;
+  for (const n of names){
+    const cells = scs.map(s => s.resources.find(r => r.name === n));
+    const kind = cells.find(Boolean)?.kind;
+    const sig = cells.map(c => c ? c.firstStep+"/"+(c.removedStep||0) : "-");
+    const diff = new Set(sig).size > 1;
+    h += `<tr class="${diff?"diff":""}"><td class="r"><span class="k">${esc(kind)}</span>${esc(n)}</td>${cells.map((c,i) => c
+      ? `<td><a class="p" style="cursor:pointer" data-goto="${esc(scs[i].name)}" data-res="${esc(n)}">step ${c.firstStep}${c.removedStep?` <span style="color:var(--removed)">✕${c.removedStep}</span>`:""}</a></td>`
+      : `<td class="no">—</td>`).join("")}</tr>`;
+  }
+  h += `<tr class="tot"><td class="r">total MRs</td>${scs.map(s => `<td>${s.resources.filter(r=>!r.removedStep).length}</td>`).join("")}</tr>`;
+  h += `<tr class="tot"><td class="r">steps</td>${scs.map(s => `<td>${s.steps.length}</td>`).join("")}</tr>`;
+  h += `<tr class="tot"><td class="r">result</td>${scs.map(s => `<td>${s.error?'<span style="color:var(--removed)">error</span>':s.converged?'<span style="color:var(--added)">converged</span>':"—"}${s.ready?" · ready":""}</td>`).join("")}</tr>`;
+  return h + `</tbody></table>`;
+}
+
+/* ---------- eventos ---------- */
+function events(){
+  const sc = cur(); if (!sc) return "";
+  return header(sc) + sc.steps.map(st => `<div class="ev-step"><h4>step ${st.index} · ${st.durationMs}ms${st.error?` · <span style="color:var(--removed)">${esc(st.error)}</span>`:""}</h4>
+    ${st.results.map(r => `<div class="ev"><span class="sev ${esc(r.severity)}">${esc(r.severity)}</span><span class="st" title="${esc(r.step||r.reason)}">${esc(r.step||r.reason)}</span><span>${esc(r.message)}</span></div>`).join("") || `<div class="empty" style="padding:4px 8px">no events</div>`}
+  </div>`).join("");
+}
+
+/* ---------- detalhe ---------- */
+function detail(){
+  const sc = cur(), d = $("#detail");
+  if (!sc){ d.innerHTML = ""; return; }
+  if (!S.res){
+    const st = sc.steps[(S.step||1)-1];
+    d.innerHTML = `<h2>${esc(R.compositeKind)} · ${esc(sc.name)}</h2><div class="sub">effective XR spec in this scenario</div>
+      <pre class="yaml">${hlYAML(toYAML({spec: sc.xrSpec}), [])}</pre>
+      ${st ? `<div class="section-title">XR status at step ${st.index}</div><pre class="yaml">${hlYAML(toYAML(st.xrStatus||{}), [])}</pre>` : ""}
+      <div class="empty">Click a resource or a cell to see its manifest at each step.</div>`;
+    return;
+  }
+  const meta = sc.resources.find(r => r.name === S.res);
+  const step = S.step || meta?.firstStep || 1;
+  let rs = stateAt(sc, step, S.res);
+  const held = heldMsg(sc, step, S.res);
+  const ins = sc.edges.filter(e => e.to === S.res), outs = sc.edges.filter(e => e.from === S.res);
+  let h = `<h2>${esc(S.res)}</h2><div class="sub">${esc(meta ? meta.apiVersion+" · "+meta.kind : "never composed")}</div>`;
+  if (meta) h += `<dl class="kv"><dt>appears</dt><dd>step ${meta.firstStep}</dd><dt>ready</dt><dd>${meta.readyStep?"seen Ready at step "+meta.readyStep:"never seen Ready"}</dd>${meta.removedStep?`<dt>removed</dt><dd>step ${meta.removedStep}</dd>`:""}<dt>at step ${step}</dt><dd>${rs?rs.change+(rs.ready?" · Ready":""):held?"held":"absent"}</dd></dl>`;
+  if (held) h += `<div class="section-title">why it does not exist yet</div><div class="dep">${esc(held.message)}</div>`;
+  if (ins.length) h += `<div class="section-title">depends on</div>` + ins.map(e => `<div class="dep"><a data-res="${esc(e.from)}">${esc(e.from)}</a> <span class="path">${esc(e.fromPath)} → ${esc(e.toPath)}</span></div>`).join("");
+  if (outs.length) h += `<div class="section-title">used by</div>` + outs.map(e => `<div class="dep"><a data-res="${esc(e.to)}">${esc(e.to)}</a> <span class="path">${esc(e.fromPath)} → ${esc(e.toPath)}</span></div>`).join("");
+  if (rs){
+    h += `<div class="section-title">desired manifest · step ${step}${rs.changedPaths?.length?` · ${rs.changedPaths.length} changed field(s)`:""}</div>`;
+    h += `<pre class="yaml">${hlYAML(toYAML(rs.manifest), rs.change==="changed"?rs.changedPaths||[]:[])}</pre>`;
+  }
+  d.innerHTML = h;
+  d.querySelectorAll("[data-res]").forEach(a => a.onclick = () => { S.res = a.dataset.res; render(); });
+}
+
+function bindView(){
+  const v = $("#view");
+  v.querySelectorAll("th[data-step]").forEach(th => th.onclick = () => { S.step = +th.dataset.step; render(); });
+  v.querySelectorAll("[data-res]").forEach(el => el.onclick = () => {
+    if (el.dataset.goto) S.scenario = el.dataset.goto, S.view = "timeline";
+    S.res = el.dataset.res;
+    if (el.dataset.step) S.step = +el.dataset.step;
+    else { const m = cur().resources.find(r => r.name === S.res); if (m && !el.dataset.goto) S.step = S.step || m.firstStep; if (el.dataset.goto && m) S.step = m.firstStep; }
+    render();
+  });
+  v.querySelectorAll('[data-node="__xr"]').forEach(el => el.onclick = () => { S.res = null; render(); });
+}
+
+/* ---------- impressor YAML mínimo ---------- */
+function toYAML(v, ind = "", path = ""){
+  const out = [];
+  const scalar = x => x === null ? "null" : typeof x === "string" ? (/^[\w.\/:@-][\w .\/:@-]*$/.test(x) && !/^(true|false|null|\d+)$/.test(x) ? x : JSON.stringify(x)) : String(x);
+  const isObj = x => x && typeof x === "object";
+  if (Array.isArray(v)){
+    v.forEach((x, i) => {
+      const p = `${path}[${i}]`;
+      if (isObj(x) && Object.keys(x).length){ const sub = toYAML(x, ind + "  ", p); out.push({t: ind + "- " + sub[0].t.trimStart(), p: sub[0].p}, ...sub.slice(1)); }
+      else out.push({t: `${ind}- ${isObj(x) ? (Array.isArray(x)?"[]":"{}") : scalar(x)}`, p});
+    });
+  } else if (isObj(v)){
+    for (const [k, x] of Object.entries(v)){
+      const p = path ? `${path}.${k}` : k;
+      if (isObj(x) && Object.keys(x).length){ out.push({t: `${ind}${k}:`, p, key: true}); out.push(...toYAML(x, ind + "  ", p)); }
+      else out.push({t: `${ind}${k}: ${isObj(x) ? (Array.isArray(x)?"[]":"{}") : scalar(x)}`, p, key: true});
+    }
+  }
+  return out;
+}
+function hlYAML(lines, changed){
+  return lines.map(l => {
+    const hot = changed.some(c => l.p === c || l.p?.startsWith(c + ".") || l.p?.startsWith(c + "["));
+    let t = esc(l.t).replace(/^(\s*(?:- )?)([^:\s][^:]*):/, '$1<span class="key">$2</span>:');
+    return hot ? `<span class="hl">${t}</span>` : t;
+  }).join("\n");
+}
+const yamlText = v => toYAML(v).map(l => l.t).join("\n");
+
+window.addEventListener("resize", () => S.view === "graph" && drawEdges());
+
+if (LIVE){
+  $("#live").hidden = false;
+  let version = null;
+  const poll = async () => {
+    try {
+      const v = await (await fetch("/version")).text();
+      $("#live").classList.add("on");
+      if (v !== version){ version = v; load(await (await fetch("/model.json")).json()); }
+    } catch { $("#live").classList.remove("on"); }
+    setTimeout(poll, 1000);
+  };
+  poll();
+} else {
+  load(JSON.parse(document.getElementById("xptrace-data").textContent));
+}
+</script>
+</body>
+</html>
