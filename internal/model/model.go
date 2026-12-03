@@ -94,15 +94,29 @@ type Resource struct {
 	ReadyStep int `json:"readyStep,omitempty"`
 }
 
-// Edge é uma dependência de dados inferida pelo xptrace: um valor que a function
-// escreveu no spec de To veio do status (mockado) de From.
+// Edge é uma dependência inferida pelo xptrace entre dois recursos compostos.
 type Edge struct {
-	From      string `json:"from"`
-	To        string `json:"to"`
-	FromPath  string `json:"fromPath"`
-	ToPath    string `json:"toPath"`
-	FirstStep int    `json:"firstStep"`
+	From      string   `json:"from"`
+	To        string   `json:"to"`
+	FromPath  string   `json:"fromPath"`
+	ToPath    string   `json:"toPath"`
+	FirstStep int      `json:"firstStep"`
+	Kind      EdgeKind `json:"kind"`
 }
+
+// EdgeKind diz como a dependência foi inferida.
+type EdgeKind string
+
+// Tipos de Edge.
+const (
+	// EdgeValue: um valor do status (mockado) de From aparece no spec de To.
+	EdgeValue EdgeKind = "value"
+	// EdgeRef: um campo *Ref.name do spec de To é o metadata.name de From.
+	EdgeRef EdgeKind = "ref"
+	// EdgeSecret: To lê (…SecretRef.name) a secret que From grava
+	// (spec.writeConnectionSecretToRef.name).
+	EdgeSecret EdgeKind = "secret"
+)
 
 // Warning é um aviso sobre a simulação. Code e Detail deixam o viewer escrever o
 // texto no idioma dele; Message é o texto em inglês do CLI.

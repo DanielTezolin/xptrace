@@ -72,7 +72,7 @@ type serveCmd struct {
 
 type checkCmd struct {
 	common
-	Golden string `short:"g" help:"Golden snapshot (default: xptrace.golden.json next to the simulation file)." type:"path"`
+	Golden string `short:"g" help:"Golden snapshot (default: <simulation file>.golden.json, e.g. xptrace.golden.json)." type:"path"`
 	Update bool   `short:"u" help:"Write the snapshot instead of comparing."`
 }
 
@@ -291,6 +291,14 @@ func (ss *session) openSchemas(rep *model.Report) error {
 	return nil
 }
 
+// goldenPath é o snapshot padrão de um arquivo de simulação: o mesmo nome com
+// .golden.json (xptrace.yaml → xptrace.golden.json), para que cada simulação
+// do projeto tenha o seu.
+func goldenPath(simFile string) string {
+	base := strings.TrimSuffix(strings.TrimSuffix(simFile, ".yaml"), ".yml")
+	return base + ".golden.json"
+}
+
 func printSummary(rep *model.Report) {
 	w := 8
 	for _, s := range rep.Scenarios {
@@ -394,7 +402,7 @@ func (c *checkCmd) Run(ctx context.Context) error {
 	defer ss.rt.Stop()
 	path := c.Golden
 	if path == "" {
-		path = filepath.Join(ss.sim.Dir, "xptrace.golden.json")
+		path = goldenPath(ss.sim.Path)
 	}
 	rep, err := ss.run(ctx)
 	if err != nil {

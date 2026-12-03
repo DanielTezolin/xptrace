@@ -1,0 +1,246 @@
+{
+  "scenarios": {
+    "basic": {
+      "converged": true,
+      "ready": true,
+      "steps": 6,
+      "resources": {
+        "app-user": {
+          "apiVersion": "postgresql.sql.m.crossplane.io/v1alpha1",
+          "kind": "Role",
+          "firstStep": 4,
+          "spec": {
+            "forProvider": {
+              "privileges": {
+                "createDb": false,
+                "login": true
+              }
+            },
+            "providerConfigRef": {
+              "kind": "ProviderConfig",
+              "name": "orders-sql"
+            },
+            "writeConnectionSecretToRef": {
+              "name": "orders-app-user"
+            }
+          }
+        },
+        "db": {
+          "apiVersion": "rds.aws.m.upbound.io/v1beta1",
+          "kind": "Instance",
+          "firstStep": 1,
+          "spec": {
+            "forProvider": {
+              "allocatedStorage": 20,
+              "autoGeneratePassword": true,
+              "engine": "postgres",
+              "engineVersion": "16",
+              "instanceClass": "db.t3.micro",
+              "passwordSecretRef": {
+                "key": "password",
+                "name": "orders-db-master"
+              },
+              "publiclyAccessible": false,
+              "region": "us-east-1",
+              "skipFinalSnapshot": true,
+              "username": "postgres"
+            },
+            "writeConnectionSecretToRef": {
+              "name": "orders-db-conn"
+            }
+          }
+        },
+        "sql-config": {
+          "apiVersion": "postgresql.sql.m.crossplane.io/v1alpha1",
+          "kind": "ProviderConfig",
+          "firstStep": 3,
+          "spec": {
+            "credentials": {
+              "connectionSecretRef": {
+                "name": "orders-db-conn"
+              },
+              "secretKeyMapping": {
+                "endpoint": "address"
+              },
+              "source": "PostgreSQLConnectionSecret"
+            },
+            "defaultDatabase": "postgres",
+            "sslMode": "require"
+          }
+        }
+      }
+    },
+    "database-never-ready": {
+      "converged": true,
+      "ready": false,
+      "steps": 2,
+      "resources": {
+        "db": {
+          "apiVersion": "rds.aws.m.upbound.io/v1beta1",
+          "kind": "Instance",
+          "firstStep": 1,
+          "spec": {
+            "forProvider": {
+              "allocatedStorage": 20,
+              "autoGeneratePassword": true,
+              "engine": "postgres",
+              "engineVersion": "16",
+              "instanceClass": "db.t3.micro",
+              "passwordSecretRef": {
+                "key": "password",
+                "name": "orders-db-master"
+              },
+              "publiclyAccessible": false,
+              "region": "us-east-1",
+              "skipFinalSnapshot": true,
+              "username": "postgres"
+            },
+            "writeConnectionSecretToRef": {
+              "name": "orders-db-conn"
+            }
+          }
+        }
+      }
+    },
+    "slow-database": {
+      "converged": true,
+      "ready": true,
+      "steps": 8,
+      "resources": {
+        "app-user": {
+          "apiVersion": "postgresql.sql.m.crossplane.io/v1alpha1",
+          "kind": "Role",
+          "firstStep": 6,
+          "spec": {
+            "forProvider": {
+              "privileges": {
+                "createDb": false,
+                "login": true
+              }
+            },
+            "providerConfigRef": {
+              "kind": "ProviderConfig",
+              "name": "orders-sql"
+            },
+            "writeConnectionSecretToRef": {
+              "name": "orders-app-user"
+            }
+          }
+        },
+        "db": {
+          "apiVersion": "rds.aws.m.upbound.io/v1beta1",
+          "kind": "Instance",
+          "firstStep": 1,
+          "spec": {
+            "forProvider": {
+              "allocatedStorage": 20,
+              "autoGeneratePassword": true,
+              "engine": "postgres",
+              "engineVersion": "16",
+              "instanceClass": "db.t3.micro",
+              "passwordSecretRef": {
+                "key": "password",
+                "name": "orders-db-master"
+              },
+              "publiclyAccessible": false,
+              "region": "us-east-1",
+              "skipFinalSnapshot": true,
+              "username": "postgres"
+            },
+            "writeConnectionSecretToRef": {
+              "name": "orders-db-conn"
+            }
+          }
+        },
+        "sql-config": {
+          "apiVersion": "postgresql.sql.m.crossplane.io/v1alpha1",
+          "kind": "ProviderConfig",
+          "firstStep": 5,
+          "spec": {
+            "credentials": {
+              "connectionSecretRef": {
+                "name": "orders-db-conn"
+              },
+              "secretKeyMapping": {
+                "endpoint": "address"
+              },
+              "source": "PostgreSQLConnectionSecret"
+            },
+            "defaultDatabase": "postgres",
+            "sslMode": "require"
+          }
+        }
+      }
+    },
+    "user-can-create-db": {
+      "converged": true,
+      "ready": true,
+      "steps": 6,
+      "resources": {
+        "app-user": {
+          "apiVersion": "postgresql.sql.m.crossplane.io/v1alpha1",
+          "kind": "Role",
+          "firstStep": 4,
+          "spec": {
+            "forProvider": {
+              "privileges": {
+                "createDb": true,
+                "login": true
+              }
+            },
+            "providerConfigRef": {
+              "kind": "ProviderConfig",
+              "name": "orders-sql"
+            },
+            "writeConnectionSecretToRef": {
+              "name": "orders-app-user"
+            }
+          }
+        },
+        "db": {
+          "apiVersion": "rds.aws.m.upbound.io/v1beta1",
+          "kind": "Instance",
+          "firstStep": 1,
+          "spec": {
+            "forProvider": {
+              "allocatedStorage": 20,
+              "autoGeneratePassword": true,
+              "engine": "postgres",
+              "engineVersion": "16",
+              "instanceClass": "db.t3.micro",
+              "passwordSecretRef": {
+                "key": "password",
+                "name": "orders-db-master"
+              },
+              "publiclyAccessible": false,
+              "region": "us-east-1",
+              "skipFinalSnapshot": true,
+              "username": "postgres"
+            },
+            "writeConnectionSecretToRef": {
+              "name": "orders-db-conn"
+            }
+          }
+        },
+        "sql-config": {
+          "apiVersion": "postgresql.sql.m.crossplane.io/v1alpha1",
+          "kind": "ProviderConfig",
+          "firstStep": 3,
+          "spec": {
+            "credentials": {
+              "connectionSecretRef": {
+                "name": "orders-db-conn"
+              },
+              "secretKeyMapping": {
+                "endpoint": "address"
+              },
+              "source": "PostgreSQLConnectionSecret"
+            },
+            "defaultDatabase": "postgres",
+            "sslMode": "require"
+          }
+        }
+      }
+    }
+  }
+}

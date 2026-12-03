@@ -1,0 +1,40 @@
+apiVersion: xptrace.dev/v1alpha1
+kind: Simulation
+
+# RDS Postgres + usuário criado com o provider-sql.
+composition: apis/postgresdatabases/composition.yaml
+xr: examples/postgres/orders.yaml
+xrd: apis/postgresdatabases/definition.yaml
+crossplaneVersion: v2.4.0
+maxSteps: 12
+
+mocks:
+  - match: {kind: Instance, apiVersion: rds.aws.m.upbound.io/v1beta1}
+    readyAfter: 2   # RDS demora mais pra ficar pronto
+  # ProviderConfig não é um MR: o provider-sql nunca escreve Ready nele. Sem
+  # este mock o xptrace o marcaria Ready como qualquer recurso e esconderia o
+  # problema de uma function que não declara a prontidão dele.
+  - match: {kind: ProviderConfig, apiVersion: postgresql.sql.m.crossplane.io/v1alpha1}
+    neverReady: true
+
+scenarios:
+  - name: basic
+    description: Banco + usuário orders_app com login
+
+  - name: user-can-create-db
+    description: Usuário com permissão CREATEDB
+    patch:
+      spec:
+        appUser: {createDb: true}
+
+  - name: slow-database
+    description: O RDS leva 4 reconciles para ficar pronto
+    mocks:
+      - match: {resourceName: db}
+        readyAfter: 4
+
+  - name: database-never-ready
+    description: "O RDS nunca fica pronto (ex.: falta de quota)"
+    mocks:
+      - match: {resourceName: db}
+        neverReady: true

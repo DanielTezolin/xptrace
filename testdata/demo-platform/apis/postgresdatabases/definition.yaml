@@ -1,0 +1,45 @@
+apiVersion: apiextensions.crossplane.io/v2
+kind: CompositeResourceDefinition
+metadata:
+  name: postgresdatabases.platform.example.org
+spec:
+  group: platform.example.org
+  names:
+    categories:
+    - crossplane
+    kind: PostgresDatabase
+    plural: postgresdatabases
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    referenceable: true
+    schema:
+      openAPIV3Schema:
+        description: PostgresDatabase is the Schema for the PostgresDatabase API.
+        properties:
+          spec:
+            description: PostgresDatabaseSpec defines the desired state of PostgresDatabase.
+            properties:
+              appUser:
+                properties:
+                  createDb:
+                    type: boolean
+                  name:
+                    type: string
+                type: object
+              engineVersion:
+                type: string
+              instanceClass:
+                type: string
+              region:
+                type: string
+              storageGB:
+                type: integer
+            type: object
+          status:
+            description: PostgresDatabaseStatus defines the observed state of PostgresDatabase.
+            type: object
+        required:
+        - spec
+        type: object
+    served: true

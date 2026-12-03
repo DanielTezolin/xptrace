@@ -99,9 +99,12 @@ func (s *Simulator) Run(ctx context.Context, sc config.Scenario) model.Scenario 
 	noSchema := map[string]bool{}
 
 	for i := 1; i <= s.Sim.MaxSteps; i++ {
-		observed, ready := s.observe(state, mocks, i, values, noSchema)
+		observed, ready, pending := s.observe(state, mocks, i, values, noSchema)
 		inputs := hashOf(xr, observed)
-		if inputs == prevInputs {
+		// Entradas iguais às do último render só significam fim se nenhum
+		// provider simulado ainda vai mudar o status (readyAfter em curso): um
+		// RDS "Creating" por vários reconciles dá entradas iguais seguidas.
+		if inputs == prevInputs && !pending {
 			res.Converged = true
 			break
 		}
@@ -184,8 +187,15 @@ func (s *Simulator) Run(ctx context.Context, sc config.Scenario) model.Scenario 
 				}
 				key := ref.resource + "|" + n + "|spec" + path
 				if _, seen := edges[key]; !seen {
-					edges[key] = model.Edge{From: ref.resource, To: n, FromPath: ref.path, ToPath: "spec" + path, FirstStep: i}
+					edges[key] = model.Edge{From: ref.resource, To: n, FromPath: ref.path, ToPath: "spec" + path, FirstStep: i, Kind: model.EdgeValue}
 				}
+			}
+		}
+
+		for _, e := range referenceEdges(out.Composed, i) {
+			key := e.From + "|" + e.To + "|" + e.ToPath
+			if _, seen := edges[key]; !seen {
+				edges[key] = e
 			}
 		}
 
@@ -216,6 +226,7 @@ func (s *Simulator) Run(ctx context.Context, sc config.Scenario) model.Scenario 
 		})
 	}
 	sort.SliceStable(res.Resources, func(a, b int) bool { return res.Resources[a].FirstStep < res.Resources[b].FirstStep })
+	res.Edges = []model.Edge{}
 	for _, e := range edges {
 		res.Edges = append(res.Edges, e)
 	}
@@ -229,9 +240,9 @@ func (s *Simulator) Run(ctx context.Context, sc config.Scenario) model.Scenario 
 }
 
 // observe monta os recursos compostos observados que a pipeline vê no passo i.
-func (s *Simulator) observe(state map[string]*tracked, mocks []config.Mock, i int, values map[string]valueRef, noSchema map[string]bool) ([]map[string]any, map[string]bool) {
-	var out []map[string]any
-	ready := map[string]bool{}
+// pending indica que algum recurso ainda vai ficar Ready em um passo futuro.
+func (s *Simulator) observe(state map[string]*tracked, mocks []config.Mock, i int, values map[string]valueRef, noSchema map[string]bool) (out []map[string]any, ready map[string]bool, pending bool) {
+	ready = map[string]bool{}
 	for _, n := range sortedKeys(state) {
 		t := state[n]
 		obj := deepCopy(t.desired)
@@ -260,6 +271,9 @@ func (s *Simulator) observe(state map[string]*tracked, mocks []config.Mock, i in
 
 		age := i - t.firstStep
 		status := map[string]any{}
+		if !m.NeverReady && age < m.ReadyAfter {
+			pending = true
+		}
 		if !m.NeverReady && age >= m.ReadyAfter {
 			id := FakeID(kind, n)
 			status = s.providerStatus(av, kind, n, id, obj, values, noSchema)
@@ -284,7 +298,7 @@ func (s *Simulator) observe(state map[string]*tracked, mocks []config.Mock, i in
 		obj["status"] = status
 		out = append(out, obj)
 	}
-	return out, ready
+	return out, ready, pending
 }
 
 // providerStatus é o status que o provider escreveria num MR pronto, antes dos
@@ -309,6 +323,51 @@ func (s *Simulator) providerStatus(apiVersion, kind, name, id string, obj map[st
 		values[g.Value] = valueRef{resource: name, path: "status." + g.Path}
 	}
 	return map[string]any{"atProvider": at}
+}
+
+// referenceEdges infere dependências por nome entre os recursos desejados num
+// passo, comuns em composições que não copiam valores de status:
+//   - um campo <algo>Ref.name do spec (providerConfigRef, *Ref) igual ao
+//     metadata.name de outro recurso composto;
+//   - um campo <algo>SecretRef.name igual à secret que outro recurso grava em
+//     spec.writeConnectionSecretToRef.name.
+func referenceEdges(composed map[string]map[string]any, step int) []model.Edge {
+	byName := map[string]string{}   // metadata.name → recurso
+	bySecret := map[string]string{} // secret gravada → recurso
+	for _, n := range sortedKeys(composed) {
+		obj := composed[n]
+		if md, ok := obj["metadata"].(map[string]any); ok {
+			if name, _ := md["name"].(string); name != "" {
+				byName[name] = n
+			}
+		}
+		if spec, ok := obj["spec"].(map[string]any); ok {
+			if w, ok := spec["writeConnectionSecretToRef"].(map[string]any); ok {
+				if name, _ := w["name"].(string); name != "" {
+					bySecret[name] = n
+				}
+			}
+		}
+	}
+	var out []model.Edge
+	for _, n := range sortedKeys(composed) {
+		for path, v := range stringLeaves("", composed[n]["spec"]) {
+			if !strings.HasSuffix(path, "Ref.name") || strings.HasSuffix(path, ".writeConnectionSecretToRef.name") {
+				continue
+			}
+			toPath := "spec" + path
+			if strings.HasSuffix(path, "SecretRef.name") {
+				if from, ok := bySecret[v]; ok && from != n {
+					out = append(out, model.Edge{From: from, To: n, FromPath: "spec.writeConnectionSecretToRef.name", ToPath: toPath, FirstStep: step, Kind: model.EdgeSecret})
+				}
+				continue
+			}
+			if from, ok := byName[v]; ok && from != n {
+				out = append(out, model.Edge{From: from, To: n, FromPath: "metadata.name", ToPath: toPath, FirstStep: step, Kind: model.EdgeRef})
+			}
+		}
+	}
+	return out
 }
 
 func (s *Simulator) loadXR(sc config.Scenario) (map[string]any, error) {

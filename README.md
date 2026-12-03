@@ -44,13 +44,18 @@ xptrace check --update                # grava xptrace.golden.json
 xptrace check                         # CI: falha se o que é composto mudou
 ```
 
-Teste com o projeto de exemplo:
+Teste com o projeto de exemplo, que tem duas compositions:
 
 ```bash
 cd testdata/demo-platform
 crossplane dependency update-cache   # 1ª vez: gera schemas/ dos providers (~5 min)
-../../bin/xptrace simulate --open
+../../bin/xptrace simulate --open                          # AppStack: VPC, subnets, EC2, RDS, alarmes
+../../bin/xptrace simulate -s xptrace-postgres.yaml \
+    -o xptrace-out-postgres --open                         # RDS Postgres + usuário via provider-sql
 ```
+
+Cada arquivo de simulação tem o próprio golden: `xptrace.yaml` →
+`xptrace.golden.json`, `xptrace-postgres.yaml` → `xptrace-postgres.golden.json`.
 
 O viewer guarda o estado na URL (`report.html#view=graph&scenario=prod&res=vpc`),
 então dá para compartilhar um link apontando para uma visão específica.
@@ -170,10 +175,16 @@ crossplane-project.yaml ─► functions/<fn> (Go) ─► go build (linux, está
 - **Mocks.** Ficam para o que o schema não diz: tempo (`readyAfter`), falha
   (`neverReady`) e valores com formato específico (`status`), mesclados por cima
   do status gerado.
-- **Arestas.** Como os valores falsos são únicos, quando um deles aparece no spec
-  de outro MR o xptrace desenha a aresta de dependência
-  (`vpc.status.atProvider.arn → subnet-a.spec.forProvider.tags…`), sem
-  instrumentar a function.
+- **Arestas.** São três tipos, todos inferidos sem instrumentar a function:
+  - **valor**: como os valores falsos de status são únicos, quando um deles
+    aparece no spec de outro MR
+    (`vpc.status.atProvider.arn → subnet-a.spec.forProvider.tags…`);
+  - **nome**: um campo `…Ref.name` do spec igual ao `metadata.name` de outro
+    recurso composto (`sql-config.metadata.name →
+    app-user.spec.providerConfigRef.name`);
+  - **secret**: um campo `…SecretRef.name` igual à secret que outro recurso grava
+    em `spec.writeConnectionSecretToRef.name` (o RDS grava, o ProviderConfig do
+    provider-sql lê).
 - **Held (segurado).** Na timeline, um recurso aparece como segurado quando a
   function emite um result que começa com `"<recurso> waiting …"`. Sem esse
   result o recurso simplesmente não aparece até ser criado.

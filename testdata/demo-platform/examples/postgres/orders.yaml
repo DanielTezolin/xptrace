@@ -1,0 +1,13 @@
+apiVersion: platform.example.org/v1alpha1
+kind: PostgresDatabase
+metadata:
+  name: orders
+  namespace: default
+spec:
+  region: us-east-1
+  instanceClass: db.t3.micro
+  storageGB: 20
+  engineVersion: "16"
+  appUser:
+    name: orders_app
+    createDb: false

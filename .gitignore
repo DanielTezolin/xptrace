@@ -3,3 +3,5 @@
 /testdata/demo-platform/functions/compose-appstack/compose-appstack
 # gerado por `crossplane dependency update-cache` (os schemas dos providers têm dezenas de MB)
 /testdata/demo-platform/schemas/
+/testdata/demo-platform/xptrace-out-postgres/
+/testdata/demo-platform/functions/compose-postgres/compose-postgres

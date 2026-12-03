@@ -51,6 +51,7 @@ main{overflow:auto;display:flex;flex-direction:column;min-width:0}
 .summary{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;align-items:center}
 .summary .title{font:600 17px var(--mono);margin-right:8px}
 .err{background:#f851491a;border:1px solid #f8514966;color:#ffb3ad;padding:10px 12px;border-radius:6px;margin-bottom:14px;font:12.5px var(--mono);white-space:pre-wrap}
+.legend .ln{display:inline-block;width:18px;height:0;vertical-align:middle;margin-right:6px}
 .warnbox{background:#e3b3411a;border:1px solid #e3b34166;color:#f0d58a;padding:8px 12px;border-radius:6px;margin-bottom:10px;font:12px var(--mono);white-space:pre-wrap}
 .legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin:2px 0 12px}
 .legend span{display:flex;align-items:center;gap:6px}
@@ -157,6 +158,12 @@ const LIVE = __XPTRACE_LIVE__;
 let R = null;
 const S = {scenario: null, view: "timeline", step: null, res: null};
 const $ = s => document.querySelector(s);
+const EDGE_KIND = {
+  value:  {label: "valor",  color: "#58a6ffaa", dash: "",    marker: "arr"},
+  ref:    {label: "nome",   color: "#a371f7cc", dash: "6 3", marker: "arrr"},
+  secret: {label: "secret", color: "#e3b341cc", dash: "2 3", marker: "arrs"},
+};
+const edgeLabel = e => (EDGE_KIND[e.kind] || EDGE_KIND.value).label;
 const CHANGE = {added: "criado", changed: "alterado", unchanged: "sem mudança", removed: "removido"};
 const WARNINGS = {
   "no-schema": d => `sem schema para ${d}: só status.atProvider.id é simulado (adicione um mock ou rode \`crossplane dependency add\` do provider)`,
@@ -181,6 +188,9 @@ function writeHash(){
 }
 function load(data){
   R = data;
+  // listas vazias podem vir como null do Go
+  R.scenarios = R.scenarios || [];
+  for (const sc of R.scenarios) for (const k of ["steps", "resources", "edges"]) sc[k] = sc[k] || [];
   if (!R.scenarios.find(s => s.name === S.scenario)) S.scenario = R.scenarios[0]?.name;
   const sc = cur();
   if (sc && (S.step == null || S.step > sc.steps.length)) S.step = sc.steps.length || null;
@@ -279,7 +289,10 @@ function graph(){
   const cols = {};
   for (const r of sc.resources) (cols[r.firstStep] ??= []).push(r);
   const inbound = new Set(sc.edges.map(e => e.to));
-  let h = header(sc) + `<div class="legend"><span>colunas = passo em que o MR aparece pela primeira vez · setas = valor de status de um MR usado no spec de outro (inferido)</span></div>`;
+  let h = header(sc) + `<div class="legend"><span>colunas = passo em que o MR aparece pela primeira vez · dependências inferidas:</span>
+    <span><i class="ln" style="border-top:2px solid #58a6ff"></i>valor de status usado no spec</span>
+    <span><i class="ln" style="border-top:2px dashed #a371f7"></i>referência por nome (…Ref.name)</span>
+    <span><i class="ln" style="border-top:2px dotted #e3b341"></i>secret de conexão</span></div>`;
   h += `<div class="graph" id="graph"><svg id="edges"></svg><div class="gcols">`;
   h += `<div class="gcol"><h4>XR</h4><div class="node xr" data-node="__xr"><div class="k">${esc(R.compositeKind)}</div><div class="nm">${esc(sc.name)}</div></div></div>`;
   for (const k of Object.keys(cols).map(Number).sort((a,b)=>a-b)){
@@ -299,18 +312,19 @@ function drawEdges(){
   const box = g.getBoundingClientRect();
   const pos = n => { const el = g.querySelector(`[data-node="${CSS.escape(n)}"]`); if (!el) return null; const b = el.getBoundingClientRect(); return {l:b.left-box.left, r:b.right-box.left, y:b.top-box.top+b.height/2}; };
   const seen = new Set(); let p = "";
-  const line = (a, b, color, dash, label) => {
+  const line = (a, b, st, label) => {
     const A = pos(a), B = pos(b); if (!A || !B) return;
     const x1 = A.r, x2 = B.l, dx = Math.max(30, (x2-x1)/2);
-    p += `<path d="M${x1},${A.y} C${x1+dx},${A.y} ${x2-dx},${B.y} ${x2},${B.y}" fill="none" stroke="${color}" stroke-width="1.5" ${dash?'stroke-dasharray="4 4"':""} marker-end="url(#arr${dash?"d":""})"><title>${esc(label)}</title></path>`;
+    p += `<path d="M${x1},${A.y} C${x1+dx},${A.y} ${x2-dx},${B.y} ${x2},${B.y}" fill="none" stroke="${st.color}" stroke-width="1.5" ${st.dash?`stroke-dasharray="${st.dash}"`:""} marker-end="url(#${st.marker})"><title>${esc(label)}</title></path>`;
   };
   for (const e of sc.edges){ const k = e.from+">"+e.to; if (seen.has(k)) continue; seen.add(k);
-    const lbl = sc.edges.filter(x => x.from===e.from && x.to===e.to).map(x => `${x.from}.${x.fromPath} → ${x.to}.${x.toPath}`).join("\n");
+    const lbl = sc.edges.filter(x => x.from===e.from && x.to===e.to).map(x => `[${edgeLabel(x)}] ${x.from}.${x.fromPath} → ${x.to}.${x.toPath}`).join("\n");
     const hot = S.res && (e.from===S.res || e.to===S.res);
-    line(e.from, e.to, hot ? "#5eead4" : "#58a6ffaa", false, lbl); }
-  for (const r of S._roots || []) line("__xr", r, "#5c6878", true, "composto pelo XR");
+    const st = EDGE_KIND[e.kind] || EDGE_KIND.value;
+    line(e.from, e.to, hot ? {...st, color: "#5eead4"} : st, lbl); }
+  for (const r of S._roots || []) line("__xr", r, {color: "#5c6878", dash: "4 4", marker: "arrd"}, "composto pelo XR");
   svg.setAttribute("width", g.scrollWidth); svg.setAttribute("height", g.scrollHeight);
-  svg.innerHTML = `<defs><marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#58a6ff"/></marker><marker id="arrd" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5c6878"/></marker></defs>` + p;
+  svg.innerHTML = `<defs><marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#58a6ff"/></marker><marker id="arrr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#a371f7"/></marker><marker id="arrs" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#e3b341"/></marker><marker id="arrd" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5c6878"/></marker></defs>` + p;
 }
 
 /* ---------- matriz ---------- */
@@ -363,8 +377,8 @@ function detail(){
   let h = `<h2>${esc(S.res)}</h2><div class="sub">${esc(meta ? meta.apiVersion+" · "+meta.kind : "nunca chegou a ser criado")}</div>`;
   if (meta) h += `<dl class="kv"><dt>aparece</dt><dd>passo ${meta.firstStep}</dd><dt>ready</dt><dd>${meta.readyStep?"visto Ready no passo "+meta.readyStep:"nunca visto Ready"}</dd>${meta.removedStep?`<dt>removido</dt><dd>passo ${meta.removedStep}</dd>`:""}<dt>no passo ${step}</dt><dd>${rs?(CHANGE[rs.change]||rs.change)+(rs.ready?" · Ready":""):held?"segurado":"não existe"}</dd></dl>`;
   if (held) h += `<div class="section-title">por que ainda não existe</div><div class="dep">${esc(held.message)}</div>`;
-  if (ins.length) h += `<div class="section-title">depende de</div>` + ins.map(e => `<div class="dep"><a data-res="${esc(e.from)}">${esc(e.from)}</a> <span class="path">${esc(e.fromPath)} → ${esc(e.toPath)}</span></div>`).join("");
-  if (outs.length) h += `<div class="section-title">usado por</div>` + outs.map(e => `<div class="dep"><a data-res="${esc(e.to)}">${esc(e.to)}</a> <span class="path">${esc(e.fromPath)} → ${esc(e.toPath)}</span></div>`).join("");
+  if (ins.length) h += `<div class="section-title">depende de</div>` + ins.map(e => `<div class="dep"><a data-res="${esc(e.from)}">${esc(e.from)}</a> <span class="path">[${edgeLabel(e)}] ${esc(e.fromPath)} → ${esc(e.toPath)}</span></div>`).join("");
+  if (outs.length) h += `<div class="section-title">usado por</div>` + outs.map(e => `<div class="dep"><a data-res="${esc(e.to)}">${esc(e.to)}</a> <span class="path">[${edgeLabel(e)}] ${esc(e.fromPath)} → ${esc(e.toPath)}</span></div>`).join("");
   if (rs){
     h += `<div class="section-title">manifesto desejado · passo ${step}${rs.changedPaths?.length?` · ${rs.changedPaths.length} campo(s) alterado(s)`:""}</div>`;
     h += `<pre class="yaml">${hlYAML(toYAML(rs.manifest), rs.change==="changed"?rs.changedPaths||[]:[])}</pre>`;
