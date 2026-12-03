@@ -24,10 +24,16 @@ diferentes, para um **Crossplane Project** (`crossplane-project.yaml`).
 - Docker (para as functions de dependência e, na primeira execução, para
   extrair o engine do Crossplane da imagem oficial)
 
+## Instalação
+
+```bash
+go install github.com/DanielTezolin/xptrace/cmd/xptrace@latest
+# ou, a partir do clone: go build -o bin/xptrace ./cmd/xptrace
+```
+
 ## Uso
 
 ```bash
-go build -o bin/xptrace ./cmd/xptrace
 
 cd meu-projeto                      # onde está o crossplane-project.yaml
 xptrace simulate                      # lê xptrace.yaml, gera xptrace-out/report.html
